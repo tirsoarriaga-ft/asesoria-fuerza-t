@@ -257,6 +257,24 @@ const HK=u=>`ase_${u}_hist`;
 const KG_KEY=(u,n)=>`ase_${u}_kg_${n}`;
 const CFG_KEY=u=>`ase_${u}_sessConfig`;
 const USER_KEY='ase_user';
+function ftKgPositivo(value){
+ const texto=String(value??'').trim().replace(',','.');
+ if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(texto))return null;
+ const kg=Number(texto);
+ return Number.isFinite(kg)&&kg>0?kg:null;
+}
+function ftRepsPositivas(value){
+ const texto=String(value??'').trim();
+ const reps=Number(texto);
+ return /^\d+$/.test(texto)&&Number.isSafeInteger(reps)&&reps>0?reps:null;
+}
+function ftSeriesTrabajo(bloque,series,semana){
+ const base=Math.min(4,Math.max(2,Number(series)||2));
+ if(bloque==='base'||bloque==='rehab')return 3;
+ if(bloque==='intensidad')return 1;
+ if(bloque==='volumen')return Math.min(4,base+Math.floor(Math.max(0,semana-1)/2));
+ return base;
+}
 function ftReadKgSeries(user,wkId){
  try{const v=JSON.parse(localStorage.getItem(`ase_${user}_seriesKg_${wkId}`)||'null');if(v&&typeof v==='object')return v;}catch(e){}
  try{const d=JSON.parse(localStorage.getItem(`ase_${user}_${wkId}`)||localStorage.getItem(`ase_${user}_draft_${wkId}`)||'{}');return d.seriesKg||{};}catch(e){return{};}
@@ -957,7 +975,6 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   const weeksInBlock=Math.max(0,wkNum-bloqueInicio);
   const hasProgression=bloque==='volumen'||bloque==='fuerza';
   const hasAutoSeries=bloque==='volumen';
-  const seriesBase=Math.min(4,Math.max(2,cfg?.series||2));
   const defCfg={num:3,assign:{A:[],B:[],C:[],D:[]}};
   if(!cfg)cfg=defCfg;
   const [activeSess,setActiveSess]=useState(()=>{
@@ -990,13 +1007,20 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     return()=>window.removeEventListener('ft-serieskg-restored',handler);
   },[kgSeriesKey,wk.id]);
   const getSeriesKg=(sess,id,n)=>String(seriesKg?.[sess]?.[id]?.['k'+n]??'');
+  const hasSeriesKgEdit=(sess,id,n)=>Object.prototype.hasOwnProperty.call(seriesKg?.[sess]?.[id]||{},'k'+n);
   const setSerieKg=(sess,id,n,val)=>{
     if(isViewingPast||isViewingFuture)return;
     // Sólo guardar valores ingresados o confirmados conscientemente.
-    const next={...seriesKg,[sess]:{...(seriesKg[sess]||{}),[id]:{...(seriesKg[sess]?.[id]||{}),['k'+n]:val}}};
-    setSeriesKg(next);_ftSafeSetItem(kgSeriesKey,JSON.stringify(next),user);setSaved(false);
+    const actual=readKgSeries();
+    const next={...actual,[sess]:{...(actual[sess]||{}),[id]:{...(actual[sess]?.[id]||{}),['k'+n]:val}}};
+    if(!_ftSafeSetItem(kgSeriesKey,JSON.stringify(next),user)){
+      setEntrenoError('No hay espacio en este navegador para guardar los kg.');return;
+    }
+    setEntrenoError('');
+    setSeriesKg(next);setSaved(false);
   };
-  const explicitaKg=(sess,id,n)=>{const value=Number(String(getSeriesKg(sess,id,n)).replace(',','.'));return Number.isFinite(value)&&value>0?value:0;};
+  const explicitaKg=(sess,id,n)=>ftKgPositivo(getSeriesKg(sess,id,n))||0;
+  const [entrenoError,setEntrenoError]=useState('');
   // Ausencias explícitas por serie/ejercicio; una sugerencia de kg NO es ejecución.
   const ftOmitKey=`ase_${user}_omitSeries_${wk.id}`;
   const readOmit=()=>{try{return JSON.parse(localStorage.getItem(ftOmitKey)||'{}')||{};}catch(e){return{};}};
@@ -1005,7 +1029,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   const omission=(sess,id)=>omitSeries?.[sess]?.[String(id)]||{};
   const toggleOmitExercise=(sess,id)=>{
     if(isViewingPast||isViewingFuture)return;
-    const old=omission(sess,id),newValue=old.all?{}:{all:true};
+    const old=omission(sess,id),newValue={...old,all:!old.all};
     const next={...omitSeries,[sess]:{...(omitSeries[sess]||{}),[String(id)]:newValue}};
     setOmitSeries(next);_ftSafeSetItem(ftOmitKey,JSON.stringify(next),user);setSaved(false);
   };
@@ -1244,7 +1268,6 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       if(target==='instagram')setTimeout(()=>alert('La imagen se descargó en PNG. Desde navegador no siempre se puede forzar Story o Feed directo, pero ahora Instagram debería aceptarla mejor al compartirla desde tu teléfono.'),200);
     }catch(err){alert('No se pudo preparar la imagen para compartir.');}
   }
-  const [editKg,setEditKg]=useState(null);
   const [kgVal,setKgVal]=useState('');
   const [exEquiv,setExEquiv]=useState(null); // exercise to show equivalents for
   const [swapVerEx,setSwapVerEx]=useState(0);
@@ -1407,8 +1430,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       }
       return undefined; // en sem pasada NO caer al sessKg de hoy
     }
-    const liveKg=sessionKg&&sessionKg[activeSess]?(sessionKg[activeSess][ex.id]||sessionKg[activeSess][String(ex.id)]||undefined):undefined;
-    if(liveKg!==undefined&&liveKg!==null&&liveKg!=='')return liveKg;
+    const sesion=sessionKg?.[activeSess]||{};
+    if(Object.prototype.hasOwnProperty.call(sesion,ex.id))return sesion[ex.id];
     // T6: si la carga ejecutada ya fue persistida pero sessKg local se perdió,
     // mostrar skUsed como evidencia histórica de ESTA semana sin escribirla en sessKg.
     const persisted=persistedExecKg&&persistedExecKg[activeSess]?(persistedExecKg[activeSess][ex.id]||persistedExecKg[activeSess][String(ex.id)]||undefined):undefined;
@@ -1425,11 +1448,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     return '';
   };
 
-  const numSeries=(()=>{
-    if(bloque==='base'||bloque==='rehab')return 3;
-    if(hasAutoSeries)return Math.min(4,seriesBase+Math.floor(weeksInBlock/2));
-    return seriesBase;
-  })();
+  const numSeries=ftSeriesTrabajo(bloque,cfg?.series,weeksInBlock+1);
   const semanasParaSiguienteSerie=(hasAutoSeries&&numSeries<4)?(2-(weeksInBlock%2)||2):null;
   const SERIES_KEYS=['r1','r2','r3','r4'].slice(0,numSeries);
 
@@ -1488,12 +1507,23 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     try{return JSON.parse(localStorage.getItem(forceInitialKey(ex))||'null');}catch(e){return null;}
   };
   const setForceInitial=(ex,obj)=>{try{localStorage.setItem(forceInitialKey(ex),JSON.stringify(obj));}catch(e){}};
+  const [,actualizarRegistroFuerza]=useState(0);
+  const guardarRegistroFuerza=(key,datos)=>{
+    if(isViewingPast||isViewingFuture)return;
+    if(!_ftSafeSetItem(key,JSON.stringify(datos),user)){
+      setEntrenoError('No hay espacio en este navegador para guardar el registro.');return;
+    }
+    setEntrenoError('');
+    actualizarRegistroFuerza(n=>n+1);
+    setSaved(false);
+  };
   const forceBackoffKey=`ase_${user}_forceBackoff_${wk.id}_${activeSess}`;
   const readForceBackoff=()=>{if(isViewingPast&&_wSnap?.exec?.forceBackoff)return _wSnap.exec.forceBackoff[activeSess]||{};try{return JSON.parse(localStorage.getItem(forceBackoffKey)||'{}')||{};}catch(e){return{};}};
-  const [forceBackoff,setForceBackoff]=useState(readForceBackoff);
-  useEffect(()=>{setForceBackoff(readForceBackoff());},[activeSess,user,wk.id,isViewingPast]);
-  useEffect(()=>{if(!isViewingPast&&!isViewingFuture)try{localStorage.setItem(forceBackoffKey,JSON.stringify(forceBackoff));}catch(e){}},[forceBackoff,forceBackoffKey,isViewingPast,isViewingFuture]);
-  const setBackoffReps=(ex,v)=>{setForceBackoff(q=>({...q,[ex.id]:{...(q[ex.id]||{}),reps:v}}));setSaved(false);};
+  const forceBackoff=readForceBackoff();
+  const setBackoffReps=(ex,v)=>{
+    const actual=readForceBackoff();
+    guardarRegistroFuerza(forceBackoffKey,{...actual,[ex.id]:{...(actual[ex.id]||{}),reps:v}});
+  };
   const epley=(kg,reps)=>Math.round(kg*(1+reps/30));
   const esDia1Fuerza=bloque==='fuerza'&&semEnBloque===1;
   const esRetestFuerza=bloque==='fuerza'&&semEnBloque===8;
@@ -1501,9 +1531,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   // Test/retest = ejecución semanal, no estado global de la sesión.
   const rmTestLSKey=`ase_${user}_rmTest_${wk.id}_${activeSess}`;
   const readRmTest=()=>{if(isViewingPast&&_wSnap?.exec?.forceTests)return _wSnap.exec.forceTests[activeSess]||{};try{const scoped=JSON.parse(localStorage.getItem(rmTestLSKey)||'null');if(scoped)return scoped;if(!isViewingPast&&!isViewingFuture){const legacy=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${activeSess}`)||'null');if(legacy){localStorage.setItem(rmTestLSKey,JSON.stringify(legacy));return legacy;}}}catch(e){}return {};};
-  const [rmTest,setRmTest]=useState(readRmTest);
-  useEffect(()=>{setRmTest(readRmTest());},[activeSess,user,wk.id,isViewingPast]);
-  useEffect(()=>{if(!isViewingPast&&!isViewingFuture)try{localStorage.setItem(rmTestLSKey,JSON.stringify(rmTest));}catch(e){}},[rmTest,rmTestLSKey,isViewingPast,isViewingFuture]);
+  const rmTest=readRmTest();
+  const setRmTest=actualizar=>guardarRegistroFuerza(rmTestLSKey,actualizar(readRmTest()));
   const kgPrincipal=(ex)=>{const p=protoActual();if(!p)return 0;const rm=getRmRef(ex);return rm>0?Math.round((rm*p.pct/100)/2.5)*2.5:0;};
   const kgBackoff=(ex)=>{const rm=getRmRef(ex);return rm>0?Math.round((rm*0.70)/2.5)*2.5:0;};
   const seriesKeysEx=(ex)=>{
@@ -1516,17 +1545,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
 
   // BASE: respuesta del protocolo por ejercicio, persistida por semana + sesión.
   const baseProtoKey=`ase_${user}_baseProto_${wk.id}_${activeSess}`;
-  const [baseProto,setBaseProto]=useState(()=>{try{return JSON.parse(localStorage.getItem(baseProtoKey)||'{}');}catch(e){return{};}});
-  const baseProtoLoadedKey=useRef(baseProtoKey);
-  useEffect(()=>{
-    const k=`ase_${user}_baseProto_${wk.id}_${activeSess}`;
-    baseProtoLoadedKey.current=k;
-    try{setBaseProto(JSON.parse(localStorage.getItem(k)||'{}'));}catch(e){setBaseProto({});}
-  },[activeSess,wk.id,user]);
-  useEffect(()=>{
-    if(baseProtoLoadedKey.current!==baseProtoKey)return;
-    try{localStorage.setItem(baseProtoKey,JSON.stringify(baseProto));}catch(e){}
-  },[baseProto,baseProtoKey]);
+  const [,actualizarBaseProto]=useState(0);
+  const leerBaseProto=()=>{try{return JSON.parse(localStorage.getItem(baseProtoKey)||'{}')||{};}catch(e){return{};}};
+  const baseProto=leerBaseProto();
 
   const getBaseProto=function(exId){
     if(isViewingPast&&correcting){const kp=String(exId)+'|proto';if(Object.prototype.hasOwnProperty.call(corrEdits,kp))return corrEdits[kp]||'';}
@@ -1541,15 +1562,20 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       setCorrEdits(function(x){return Object.assign({},x,{[kp]:cur===val?'':val});});
       return;
     }
-    setBaseProto(function(p){return Object.assign({},p,{[exId]:(p[exId]===val?'':val)});});
+    if(isViewingFuture)return;
+    const anterior=leerBaseProto();
+    if(!_ftSafeSetItem(baseProtoKey,JSON.stringify({...anterior,[exId]:anterior[exId]===val?'':val}),user)){
+      setEntrenoError('No hay espacio en este navegador para guardar la respuesta.');return;
+    }
+    setEntrenoError('');
+    actualizarBaseProto(n=>n+1);
     setSaved(false);
   };
 
   // FUERZA S2–S7: cumplimiento del protocolo principal, por semana + sesión.
   const forceProtoKey=`ase_${user}_forceProto_${wk.id}_${activeSess}`;
-  const [forceProto,setForceProto]=useState(()=>{try{return JSON.parse(localStorage.getItem(forceProtoKey)||'{}');}catch(e){return{};}});
-  useEffect(()=>{try{setForceProto(JSON.parse(localStorage.getItem(`ase_${user}_forceProto_${wk.id}_${activeSess}`)||'{}'));}catch(e){setForceProto({});}},[activeSess,wk.id,user]);
-  useEffect(()=>{if(!isViewingPast&&!isViewingFuture)try{localStorage.setItem(forceProtoKey,JSON.stringify(forceProto));}catch(e){}},[forceProto,forceProtoKey,isViewingPast,isViewingFuture]);
+  const leerForceProto=()=>{try{return JSON.parse(localStorage.getItem(forceProtoKey)||'{}')||{};}catch(e){return{};}};
+  const forceProto=leerForceProto();
   const getForceProto=(ex)=>{
     const id=String((ex&&ex.origId!==undefined&&ex.origId!==null)?ex.origId:ex);
     if(isViewingPast&&_wSnap?.exec?.forceProto){const fp=_wSnap.exec.forceProto[activeSess]||{};return fp[id]||fp[parseInt(id)]||'';}
@@ -1558,8 +1584,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   const toggleForceProto=(ex,val)=>{
     if(isViewingPast||isViewingFuture)return;
     const id=String((ex&&ex.origId!==undefined&&ex.origId!==null)?ex.origId:ex.id);
-    setForceProto(p=>Object.assign({},p,{[id]:(p[id]===val?'':val)}));
-    setSaved(false);
+    const actual=leerForceProto();
+    guardarRegistroFuerza(forceProtoKey,{...actual,[id]:actual[id]===val?'':val});
   };
 
   const intensityPrescriptionKey=(ex)=>`ase_${user}_intensityPrescription_${activeSess}_${ex.id}`;
@@ -1611,8 +1637,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     // Handler estable que ya había pasado las pruebas T6.
     // No normalizar ni transformar durante la pulsación: móvil debe limitarse a reflejar el input.
     setSessionReps(prev=>{
-      const next={...prev};
-      if(!next[sess])next[sess]={};
+      const next={...prev,[sess]:{...(prev?.[sess]||{})}};
       let key=exId;
       if(next[sess][exId]===undefined&&next[sess][String(exId)]!==undefined)key=String(exId);
       else if(next[sess][exId]===undefined&&next[sess][parseInt(exId)]!==undefined)key=parseInt(exId);
@@ -1629,16 +1654,16 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     return true;
   };
   const nKg=ex=>{
-    const curKg=getKg(ex);if(!curKg)return null;
+    const curKg=bloque==='base'?ftKgPositivo(getKg(ex)):explicitaKg(activeSess,ex.id,1);if(!curKg)return null;
     if(bloque==='base')return baseProto[ex.id]==='si'?rKg(curKg*1.05):null;
     if(bloque==='rehab')return null;
     if(bloque==='fuerza'){
       if(rolFuerza(ex)==='principal')return null;
-      const r1f=parseInt(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
+      const r1f=ftRepsPositivas(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
       return r1f>=ex.hi?rKg(curKg*1.05):null;
     }
     if(!canIncreaseKg(ex))return null;
-    const r1=parseInt(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
+    const r1=ftRepsPositivas(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
     return r1>=ex.hi?rKg(curKg*1.05):null;
   };
   // Aproximaciones. No existe sugerencia automática intrasesión de bajar kg:
@@ -1655,19 +1680,18 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     return sugerido>0&&sugerido<kg?sugerido:null;
   };
   const doSaveKg=(ex,val)=>{
-    const kg=parseFloat(val);if(isNaN(kg)||kg<=0)return setEditKg(null);
-    if(isViewingPast&&correcting){
-      const kk=String(ex.id)+'|kg';
-      setCorrEdits(function(x){return Object.assign({},x,{[kk]:String(kg)});});
-      setEditKg(null);setCorrMsg('');
-      return;
+    if(isViewingPast||isViewingFuture)return;
+    const texto=String(val??'').trim(),kg=ftKgPositivo(texto);
+    if(texto&&kg===null){setEntrenoError('Ingresá una carga válida en kg.');return;}
+    if(kg===ftKgPositivo(getKg(ex))){setEntrenoError('');return;}
+    const newSK={...sessionKg,[activeSess]:{...(sessionKg?.[activeSess]||{})}};
+    // Una celda vacía explícita impide que reaparezca la carga anterior al borrar.
+    newSK[activeSess][ex.id]=kg??'';
+    if(!_ftSafeSetItem(`ase_${user}_sessKg`,JSON.stringify(newSK),user)){
+      setEntrenoError('No hay espacio en este navegador para guardar la carga de trabajo.');return;
     }
-    const newSK={...sessionKg};
-    if(!newSK[activeSess])newSK[activeSess]={};
-    newSK[activeSess][ex.id]=kg; // ex.id siempre es entero
-    setSessionKg(newSK);
-    if(!isViewingPast&&!isViewingFuture)localStorage.setItem(`ase_${user}_sessKg`,JSON.stringify(newSK));
-    setEditKg(null);setSaved(false);
+    setEntrenoError('');
+    setSessionKg(newSK);setSaved(false);
   };
   const calExes=exes.filter(e=>String(e.m||'').toLowerCase()==='calentamiento'&&e.url);
   const rawAssign=cfg.assign[activeSess]||[];
@@ -1980,7 +2004,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       : sessGroups.map((group,gi)=>{
           const isBiserie=group.length>1;
           const exCard=(ex)=>{
-            const nk=nKg(ex);const to=tut===ex.id;const editing=editKg===ex.id;const prev=prevBestSet(ex);
+            const nk=nKg(ex),to=tut===ex.id,prev=prevBestSet(ex);
+            const kgPautado=ftKgPositivo(getKg(ex));
+            const kgAprox=explicitaKg(activeSess,ex.id,1)||kgPautado;
             return h('div',{key:ex.id+'-'+activeSess,style:isBiserie?{paddingBottom:'12px',marginBottom:'10px',borderBottom:'1px solid rgba(0,0,0,0.06)'}:{}},
               h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'10px'}},
                 h('div',{style:{flex:1,paddingRight:'10px'}},
@@ -2030,8 +2056,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
               // FUERZA: principal = test/protocolo/retest + back-off S1-S7.
               (bloque==='fuerza'&&rolFuerza(ex)==='principal'&&(function(){
                 const ref=getRmRef(ex), finalRef=getRmRefFinal(ex), t=rmTest[ex.id]||{};
-                const testOk=parseFloat(t.kg)>0&&parseInt(t.reps)>=3&&parseInt(t.reps)<=5;
-                const calc=testOk?epley(parseFloat(t.kg),parseInt(t.reps)):0;
+                const testKg=ftKgPositivo(t.kg),testReps=ftRepsPositivas(t.reps);
+                const testOk=testKg!==null&&testReps>=3&&testReps<=5;
+                const calc=testOk?epley(testKg,testReps):0;
                 const initial=getForceInitial(ex);
                 const bo=forceBackoff[ex.id]||forceBackoff[String(ex.id)]||{};
                 const backKg=kgBackoff(ex);
@@ -2041,10 +2068,10 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                       h('div',{style:{fontSize:'12px',fontWeight:'800',color:'#7E22CE'}},'TEST INICIAL · 3–5 reps'),
                       h('div',{style:{fontSize:'11px',color:'#9333EA',margin:'4px 0 8px'}},'Antes del test hacé aproximaciones progresivas con cargas menores. Cuando estés preparado, elegí una carga con la que estimes alcanzar el fallo técnico entre 3 y 5 reps y anotá kg + reps reales.'),
                       h('div',{style:{display:'flex',gap:'8px'}},
-                        h('input',{type:'text',inputMode:'decimal',placeholder:'kg',value:t.kg||'',onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:e.target.value}})),style:{...inp,textAlign:'center'}}),
-                        h('input',{type:'text',inputMode:'numeric',placeholder:'3–5 reps',value:t.reps||'',onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),reps:e.target.value}})),style:{...inp,textAlign:'center'}})
+                        h('input',{type:'text',inputMode:'decimal',placeholder:'kg',value:t.kg||'',disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:e.target.value}})),style:{...inp,textAlign:'center'}}),
+                        h('input',{type:'text',inputMode:'numeric',placeholder:'3–5 reps',value:t.reps||'',disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),reps:e.target.value}})),style:{...inp,textAlign:'center'}})
                       ),
-                      testOk&&h('button',{onClick:()=>{setRmRef(ex,calc);setForceInitial(ex,{kg:parseFloat(t.kg),reps:parseInt(t.reps),e1rm:calc});setSaved(false);},style:{marginTop:'8px',width:'100%',background:'#7E22CE',color:'#fff',border:'none',borderRadius:'8px',padding:'8px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},(ref?'Actualizar':'Guardar')+' referencia · e1RM '+calc+' kg'),
+                      testOk&&!isViewingPast&&!isViewingFuture&&h('button',{onClick:()=>{setRmRef(ex,calc);setForceInitial(ex,{kg:testKg,reps:testReps,e1rm:calc});setSaved(false);},style:{marginTop:'8px',width:'100%',background:'#7E22CE',color:'#fff',border:'none',borderRadius:'8px',padding:'8px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},(ref?'Actualizar':'Guardar')+' referencia · e1RM '+calc+' kg'),
                       parseInt(t.reps)>0&&!testOk&&h('div',{style:{fontSize:'11px',color:'#B42318',marginTop:'6px',fontWeight:'700'}},'El test debe quedar entre 3 y 5 repeticiones.'),
                       ref>0&&h('div',{style:{marginTop:'8px',fontSize:'11px',fontWeight:'700',color:'#6B21A8'}},'Referencia inicial: '+ref+' kg')
                     ),
@@ -2052,32 +2079,31 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                       h('div',{style:{fontSize:'12px',fontWeight:'900',color:'#9A3412'}},'BACK-OFF · 1 serie · 70%'),
                       h('div',{style:{fontSize:'14px',fontWeight:'900',color:'#7C2D12',marginTop:'4px'}},backKg+' kg · Al fallo técnico'),
                       h('div',{style:{display:'flex',alignItems:'center',gap:'7px',marginTop:'8px'}},
-                        h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:!!omission(activeSess,ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
+                        h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:isViewingPast||isViewingFuture||!!omission(activeSess,ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
                       )
                     )
                   );
                 }
                 if(esRetestFuerza){
                   const ini=initial||null;
-                  const retestKg=parseFloat(t.kg)>0?parseFloat(t.kg):(ini&&parseFloat(ini.kg)>0?parseFloat(ini.kg):0);
-                  const ap1=retestKg>0?Math.round(retestKg*0.5*10)/10:0;
-                  const ap2=retestKg>0?Math.round(retestKg*0.75*10)/10:0;
-                  const retestReps=parseInt(t.reps)||0;
+                  const retestKg=ftKgPositivo(t.kg??ini?.kg)||0;
+                  const ap1=aproxUtil(retestKg,.5),ap2=aproxUtil(retestKg,.75);
+                  const retestReps=ftRepsPositivas(t.reps)||0;
                   const retestE1rm=retestKg>0&&retestReps>0?epley(retestKg,retestReps):0;
                   return h('div',null,
-                    ini&&h('div',{style:{marginBottom:'8px',fontSize:'11px',color:'#64748B',background:'#F8FAFC',borderRadius:'7px',padding:'7px 9px'}},
-                      h('div',{style:{padding:'3px 0',borderBottom:'1px solid #E2E8F0'}},'Aproximación 1 · 12 reps · 50% · '+ap1+' kg'),
-                      h('div',{style:{padding:'3px 0'}},'Aproximación 2 · 6 reps · 75% · '+ap2+' kg')
+                    (ap1!==null||ap2!==null)&&h('div',{style:{marginBottom:'8px',fontSize:'11px',color:'#64748B',background:'#F8FAFC',borderRadius:'7px',padding:'7px 9px'}},
+                      ap1!==null&&h('div',{style:{padding:'3px 0',borderBottom:'1px solid #E2E8F0'}},'Aproximación 1 · 12 reps · 50% · '+ap1+' kg'),
+                      ap2!==null&&h('div',{style:{padding:'3px 0'}},'Aproximación 2 · 6 reps · 75% · '+ap2+' kg')
                     ),
                     h('div',{style:{marginBottom:'10px',background:'#F3E8FF',border:'1px solid #D8B4FE',borderRadius:'8px',padding:'10px'}},
                       h('div',{style:{fontSize:'12px',fontWeight:'800',color:'#7E22CE'}},'RETEST · Cierre de Fuerza'),
                       ini&&h('div',{style:{fontSize:'11px',color:'#6B21A8',lineHeight:'1.55',margin:'5px 0 8px'}},'Hacé primero las aproximaciones indicadas. El peso sugerido es '+ini.kg+' kg (test inicial), pero podés ajustarlo. El resultado se compara por e1RM. Referencia S1: '+ini.reps+' reps · e1RM '+ini.e1rm+' kg.'),
                       !ini&&h('div',{style:{fontSize:'11px',color:'#B42318',margin:'5px 0 8px',fontWeight:'700'}},'No encuentro kg/reps del test inicial. No inventar referencia: revisá S1.'),
                       ini&&h('div',{style:{display:'flex',gap:'8px',alignItems:'stretch'}},
-                        h('input',{type:'text',inputMode:'decimal',placeholder:'kg del retest',value:t.kg!==undefined?t.kg:String(ini.kg),onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:e.target.value}})),style:{...inp,textAlign:'center'}}),
-                        h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:t.reps||'',onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),reps:e.target.value}})),style:{...inp,textAlign:'center'}})
+                        h('input',{type:'text',inputMode:'decimal',placeholder:'kg del retest',value:t.kg!==undefined?t.kg:String(ini.kg),disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:e.target.value}})),style:{...inp,textAlign:'center'}}),
+                        h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:t.reps||'',disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),reps:e.target.value}})),style:{...inp,textAlign:'center'}})
                       ),
-                      ini&&retestKg>0&&retestReps>0&&h('button',{onClick:()=>{setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:String(retestKg),reps:String(retestReps)}}));setRmRefFinal(ex,retestE1rm);setSaved(false);},style:{marginTop:'8px',width:'100%',background:'#7E22CE',color:'#fff',border:'none',borderRadius:'8px',padding:'8px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},(finalRef?'Actualizar':'Guardar')+' retest · e1RM '+retestE1rm+' kg'),
+                      ini&&!isViewingPast&&!isViewingFuture&&retestKg>0&&retestReps>0&&h('button',{onClick:()=>{setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:String(retestKg),reps:String(retestReps)}}));setRmRefFinal(ex,retestE1rm);setSaved(false);},style:{marginTop:'8px',width:'100%',background:'#7E22CE',color:'#fff',border:'none',borderRadius:'8px',padding:'8px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},(finalRef?'Actualizar':'Guardar')+' retest · e1RM '+retestE1rm+' kg'),
                       ref>0&&h('div',{style:{marginTop:'8px',fontSize:'11px',color:'#6B21A8',fontWeight:'700'}},'e1RM inicial: '+ref+' kg'+(finalRef>0?' · e1RM final: '+finalRef+' kg · Cambio: '+(finalRef-ref>=0?'+':'')+(finalRef-ref)+' kg':''))
                     )
                   );
@@ -2108,32 +2134,40 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     h('div',{style:{fontSize:'12px',fontWeight:'900',color:'#9A3412'}},'BACK-OFF · 1 serie · 70%'),
                     h('div',{style:{fontSize:'14px',fontWeight:'900',color:'#7C2D12',marginTop:'4px'}},backKg+' kg · Al fallo técnico'),
                     h('div',{style:{display:'flex',alignItems:'center',gap:'7px',marginTop:'8px'}},
-                      h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:!!omission(activeSess,ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
+                      h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:isViewingPast||isViewingFuture||!!omission(activeSess,ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
                     )
                   )
                 );
               })()),
-              // BASE sin carga: primero calibrar una carga; no mostrar todavía el protocolo fijo.
+              (bloque==='base'||bloque==='rehab')&&!isViewingPast&&!isViewingFuture&&h('label',{
+                style:{display:'block',fontSize:'12px',fontWeight:'800',marginBottom:'10px'}},
+                'Carga de trabajo (kg)',
+                h('input',{key:`carga-${wk.id}-${activeSess}-${ex.id}-${kgPautado??''}`,
+                  type:'text',inputMode:'decimal',defaultValue:kgPautado??'',placeholder:'Ej. 22,5',
+                  onBlur:e=>doSaveKg(ex,e.target.value),onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}},
+                  style:{...inp,display:'block',marginTop:'5px',maxWidth:'150px'}})),
+              entrenoError&&h('div',{role:'status',style:{color:'#FBBF9B',fontSize:'11px'}},entrenoError),
+              // La orientación de calibración acompaña el campo de carga.
               bloque==='base'&&!getKg(ex)&&h('div',{style:{marginBottom:'10px',background:'#F8FAFC',border:'1px solid #E2E8F0',borderRadius:'8px',padding:'10px 12px'}},
                 h('div',{style:{fontSize:'12px',fontWeight:'800',color:'#334155'}},'Primero encontrá tu carga de trabajo'),
                 h('div',{style:{fontSize:'11px',color:'#64748B',lineHeight:'1.5',marginTop:'4px'}},'Probá cargas de forma progresiva hasta encontrar una que te permita hacer aproximadamente '+Math.round((ex.low+ex.hi)/2)+' repeticiones con buena técnica y esfuerzo moderado: desafiante, pero sin llegar al límite. Después guardá esos kg.')
               ),
               // Aproximaciones: no cuentan como series efectivas. Se muestran para cualquier carga de trabajo > 0.
-              !((bloque==='fuerza'&&rolFuerza(ex)==='principal')||(bloque==='base'&&!getKg(ex)))&&(aproxUtil(getKg(ex),0.5)!=null||aproxUtil(getKg(ex),0.75)!=null)&&
+              !(bloque==='fuerza'&&rolFuerza(ex)==='principal')&&(aproxUtil(kgAprox,0.5)!=null||aproxUtil(kgAprox,0.75)!=null)&&
                 h('div',{style:{marginBottom:'8px',fontSize:'11px',color:'#64748B',background:'#F8FAFC',borderRadius:'7px',padding:'7px 9px'}},
                   bloque==='base'||bloque==='rehab'
-                    ?aproxUtil(getKg(ex),0.75)!=null&&h('div',{style:{padding:'3px 0'}},'Aproximación · 12 reps · 75% · '+aproxUtil(getKg(ex),0.75)+' kg')
+                    ?aproxUtil(kgAprox,0.75)!=null&&h('div',{style:{padding:'3px 0'}},'Aproximación · 12 reps · 75% · '+aproxUtil(kgAprox,0.75)+' kg')
                     :h('div',null,
-                        aproxUtil(getKg(ex),0.5)!=null&&h('div',{style:{padding:'3px 0',borderBottom:'1px solid #E2E8F0'}},'Aproximación 1 · 12 reps · 50% · '+aproxUtil(getKg(ex),0.5)+' kg'),
-                        aproxUtil(getKg(ex),0.75)!=null&&h('div',{style:{padding:'3px 0'}},'Aproximación 2 · 6 reps · 75% · '+aproxUtil(getKg(ex),0.75)+' kg')
+                        aproxUtil(kgAprox,0.5)!=null&&h('div',{style:{padding:'3px 0',borderBottom:'1px solid #E2E8F0'}},'Aproximación 1 · 12 reps · 50% · '+aproxUtil(kgAprox,0.5)+' kg'),
+                        aproxUtil(kgAprox,0.75)!=null&&h('div',{style:{padding:'3px 0'}},'Aproximación 2 · 6 reps · 75% · '+aproxUtil(kgAprox,0.75)+' kg')
                       )
                 ),
               // Fuerza principal no usa celdas redundantes. Base/Rehab muestran una pauta textual:
               // las reps son prescripción, no un dato que el asesorado deba completar.
-              ((bloque==='fuerza'&&rolFuerza(ex)==='principal')||(bloque==='base'&&!getKg(ex)))?null:
+              (bloque==='fuerza'&&rolFuerza(ex)==='principal')?null:
               (bloque==='base'||bloque==='rehab')
                 ?h('div',{style:{marginBottom:'10px',background:'#F5F5F5',border:'1px solid #E5E7EB',borderRadius:'8px',padding:'10px 12px',textAlign:'center'}},
-                    h('div',{style:{fontSize:'15px',fontWeight:'900',color:'#333'}},'3 series de '+Math.round((ex.low+ex.hi)/2)+' reps'),
+                    h('div',{style:{fontSize:'15px',fontWeight:'900',color:'#333'}},'3 series efectivas de '+Math.round((ex.low+ex.hi)/2)+' reps'),
                     h('div',{style:{fontSize:'10px',color:'#888',marginTop:'3px'}},'Carga pautada: '+(getKg(ex)||'—')+' kg')
                   )
                 :h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px',marginBottom:nk?'10px':'0'}},
@@ -2142,27 +2176,28 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     const isOmit=!!omission(activeSess,ex.id)?.[k];
                     const exOmit=!!omission(activeSess,ex.id)?.all;
                     const allOmit=isOmit||exOmit;
-                    const suggestedDisplay=i===0&&!kgVal&&suggested>0?String(suggested):kgVal;
-                    const isRecorded=Number(String(kgVal).replace(',','.'))>0&&Number(repVal)>0;
+                    const sugerir=i===0&&suggested>0&&!hasSeriesKgEdit(activeSess,ex.id,i+1)&&!allOmit&&!isViewingPast&&!isViewingFuture;
+                    const isRecorded=!allOmit&&ftKgPositivo(kgVal)!==null&&ftRepsPositivas(repVal)!==null;
                     const prevRep=i>0?Number(getRep(activeSess,ex.id,'r'+i)):0;
                     const midpoint=(Number(ex.low)+Number(ex.hi))/2;
                     const below=prevRep>0&&prevRep<midpoint;
                     return h('div',{key:k,style:{background:allOmit?'#3F3030':'#27272B',padding:'10px',borderRadius:'12px',minWidth:0,opacity:exOmit?.65:1}},
-                      h('div',{style:{...lbl,color:'#D2D2D7'}},'Serie '+(i+1)),
-                      h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}},
+                      h('div',{style:{...lbl,color:'#D2D2D7'}},'Serie efectiva '+(i+1)),
+                      !allOmit&&h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}},
                         h('div',null,
                           h('div',{style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},'Kg reales'),
-                          h('input',{className:'ft-series-input',type:'text',inputMode:'decimal',placeholder:'kg',value:suggestedDisplay,disabled:allOmit||isViewingPast||isViewingFuture,onChange:e=>setSerieKg(activeSess,ex.id,i+1,e.target.value),style:{...inp}})
+                          h('input',{className:'ft-series-input',type:'text',inputMode:'decimal',placeholder:sugerir?String(suggested):'kg',value:kgVal,disabled:allOmit||isViewingPast||isViewingFuture,onChange:e=>setSerieKg(activeSess,ex.id,i+1,e.target.value),style:{...inp}})
                         ),
                         h('div',null,
                           h('div',{style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},'Reps'),
-                          h('input',{className:'ft-series-input',type:'text',inputMode:'numeric',placeholder:'reps',value:allOmit?'':repVal,disabled:allOmit||isViewingPast||isViewingFuture,onChange:e=>{const r=e.target.value;if(r&&i===0&&!kgVal&&suggested>0)setSerieKg(activeSess,ex.id,i+1,String(suggested));setRep(activeSess,ex.id,k,r);} ,style:{...inp}})
+                          h('input',{className:'ft-series-input',type:'text',inputMode:'numeric',placeholder:'reps',value:allOmit?'':repVal,disabled:allOmit||isViewingPast||isViewingFuture,onChange:e=>{const r=e.target.value;if(ftRepsPositivas(r)!==null&&sugerir)setSerieKg(activeSess,ex.id,i+1,String(suggested));setRep(activeSess,ex.id,k,r);} ,style:{...inp}})
                         )
                       ),
-                      !kgVal&&suggested>0&&h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>setSerieKg(activeSess,ex.id,i+1,String(suggested)),style:{background:'transparent',color:'#FFB380',border:'none',textAlign:'left',padding:'7px 0 1px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},'✓ Usé '+suggested+' kg sugeridos'),
+                      !allOmit&&!kgVal&&suggested>0&&!isViewingPast&&!isViewingFuture&&h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>setSerieKg(activeSess,ex.id,i+1,String(suggested)),style:{background:'transparent',color:'#FFB380',border:'none',textAlign:'left',padding:'7px 0 1px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},'✓ Usé '+suggested+' kg sugeridos'),
                       below&&h('div',{className:'ft-series-warning'},'Serie anterior: '+prevRep+' reps. Considerá bajar carga si corresponde; decidís vos.'),
-                      !allOmit&&!kgVal&&h('div',{className:'ft-series-hint'},i===0?'Kg sugeridos precargados: se confirman cuando ingresás reps.':'Confirmá los kg realmente ejecutados.'),
-                      h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':exOmit?'Ejercicio no realizado':isRecorded?'✓ Serie registrada':'No realicé esta serie')
+                      !allOmit&&!kgVal&&h('div',{className:'ft-series-hint'},sugerir?'La carga sugerida se confirma al ingresar reps.':'Anotá los kg realmente ejecutados.'),
+                      isRecorded&&h('div',{style:{fontSize:'10px',color:'#B9EBD2',marginTop:'6px'}},'✓ Serie registrada'),
+                      h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':exOmit?'Ejercicio no realizado':'No realicé esta serie')
                     );
                   })
                 ),
@@ -2710,9 +2745,8 @@ function ftSessionAudit(user,wk,cfg,exes,sr){
  const sessionNo=read(`ase_${user}_sessionNotDone_${wkId}`);
  const block=String(cfg?.bloque||'volumen').toLowerCase();
  const bn=Math.max(1,(Number(wk?.num)||1)-(Number(cfg?.bloqueInicio)||1)+1);
- const n=block==='volumen'?Math.min(4,Math.max(2,Number(cfg?.series)||2)+Math.floor((bn-1)/2)):
-  ((block==='base'||block==='rehab')?3:Math.max(1,Number(cfg?.series)||2));
- const num=v=>{const x=Number(String(v??'').replace(',','.'));return Number.isFinite(x)&&x>0;};
+ const n=ftSeriesTrabajo(block,cfg?.series,bn);
+ const num=v=>ftRepsPositivas(v)!==null;
  const all=[];
  for(const sess of ['A','B','C','D','E'].slice(0,Number(cfg?.num)||0)){
   const ids=[...(cfg?.assign?.[sess]||[])].flat(Infinity).filter(v=>v!==''&&v!==null&&v!==undefined).map(String);
@@ -2732,7 +2766,7 @@ function ftSessionAudit(user,wk,cfg,exes,sr){
    }
    if(block==='fuerza'&&j===0){
     if(bn===1||bn===8){
-     const v=test[id]||{},ok=num(v.kg)&&num(v.reps);
+     const v=test[id]||{},reps=ftRepsPositivas(v.reps),ok=ftKgPositivo(v.kg)!==null&&reps!==null&&(bn!==1||reps>=3&&reps<=5);
      if(ok)evidence.push(name+' test/retest');else pending.push(name+': falta kg + reps del test/retest');
     }else if(bn>=2&&bn<=7){
      if(fp[id]==='si'||fp[id]==='no')evidence.push(name+' protocolo');
@@ -2751,7 +2785,7 @@ function ftSessionAudit(user,wk,cfg,exes,sr){
    for(let k=1;k<=cnt;k++){
     const r=reps['r'+k],kg=kgs['k'+k];
     if(skip['r'+k]){evidence.push(name+' serie '+k+' omitida');continue;}
-    if(num(r)&&num(kg))evidence.push(name+' serie '+k+' hecha');
+    if(num(r)&&ftKgPositivo(kg)!==null)evidence.push(name+' serie '+k+' hecha');
     else pending.push(name+' · serie '+k+': kg + reps o «No realicé»');
    }
   }
@@ -3600,6 +3634,18 @@ function App(){
               }catch(_e){}
             }
             if(merged&&Object.keys(merged).length){
+              const serieKey=`ase_${user}_seriesKg_${wkId}`;
+              let guardadas={};try{guardadas=JSON.parse(localStorage.getItem(serieKey)||'{}')||{};}catch(_e){}
+              const recuperadas=mergeMissingTree({},merged.seriesKg||{});
+              for(const [sesion,ejercicios] of Object.entries(guardadas)){
+                recuperadas[sesion] ||= {};
+                for(const [id,series] of Object.entries(ejercicios||{})){
+                  recuperadas[sesion][id]={...recuperadas[sesion][id],...series};
+                }
+              }
+              if(Object.keys(recuperadas).length&&_ftSafeSetItem(serieKey,JSON.stringify(recuperadas),user)){
+                window.dispatchEvent(new CustomEvent('ft-serieskg-restored',{detail:wkId}));
+              }
               setSessionReps(merged.sr||{});
               setPersistedExecKg(merged.skUsed||merged.sk||{});
               if(merged.n)setNut(migrateNut(merged.n));
@@ -3960,16 +4006,13 @@ function App(){
         const sess=entry[0], exMap=entry[1]||{};
         Object.entries(exMap).forEach(function(exEntry){
           const exId=exEntry[0], repObj=exEntry[1]||{};
-          const hasRealRep=Object.values(repObj).some(function(v){
-            return String(v??'').trim()!=='' && !isNaN(parseFloat(v));
-          });
-          if(!hasRealRep)return;
+          if(ftRepsPositivas(repObj.r1)===null)return;
           let omissions={};try{omissions=JSON.parse(localStorage.getItem(`ase_${user}_omitSeries_${wk.id}`)||'{}')||{};}catch(_e){}
           if(omissions?.[sess]?.[exId]?.all||omissions?.[sess]?.[exId]?.r1)return;
-          const kg=seriesKgNow?.[sess]?.[exId]?.k1;
-          if(parseFloat(kg)>0){
+          const kg=ftKgPositivo(seriesKgNow?.[sess]?.[exId]?.k1);
+          if(kg!==null){
             if(!skUsed[sess])skUsed[sess]={};
-            skUsed[sess][exId]=parseFloat(kg);
+            skUsed[sess][exId]=kg;
           }
         });
       });
@@ -4017,7 +4060,7 @@ function App(){
         try{execMeta.forceTests[sess]=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         try{execMeta.forceBackoff[sess]=JSON.parse(localStorage.getItem(`ase_${user}_forceBackoff_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
       });
-      if(bloqueSave==='base'||bloqueSave==='rehab')Object.entries(execMeta.baseProto).forEach(function(entry){const sess=entry[0],bp=entry[1]||{};Object.keys(bp).forEach(function(id){if(bp[id]!=='si'&&bp[id]!=='no')return;const kg=sessionKg?.[sess]?.[id]??sessionKg?.[sess]?.[parseInt(id)];if(parseFloat(kg)>0){if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=parseFloat(kg);if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=parseFloat(kg);}});});
+      if(bloqueSave==='base'||bloqueSave==='rehab')Object.entries(execMeta.baseProto).forEach(function(entry){const sess=entry[0],bp=entry[1]||{};Object.keys(bp).forEach(function(id){if((bp[id]!=='si'&&bp[id]!=='no')||execMeta.omitSeries?.[sess]?.[id]?.all)return;const kg=sessionKg?.[sess]?.[id]??sessionKg?.[sess]?.[parseInt(id)];if(parseFloat(kg)>0){if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=parseFloat(kg);if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=parseFloat(kg);}});});
       // Fuerza S2–S7: cumplimiento del principal = ejecución real del kg pautado por e1RM.
       if(bloqueSave==='fuerza'&&semanaBloqueSave>=2&&semanaBloqueSave<=7){const pp=fuerzaProtocolosSave[semanaBloqueSave];Object.entries(execMeta.forceProto||{}).forEach(function(entry){const sess=entry[0],fp=entry[1]||{};const ids=(cfg?.assign?.[sess]||[]).flat(Infinity).map(String);const id=ids[0];if(!id||!(fp[id]==='si'||fp[id]==='no'))return;const rv=localStorage.getItem(`ase_${user}_rmRef_b${bloqueInicioSave}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRef_${sess}_${id}`);const rm=parseFloat(rv)||0;if(rm>0&&pp&&pp.pct){const kgp=Math.round((rm*pp.pct)/2.5)*2.5;if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=kgp;if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=kgp;}});}
       // T4/T6 BLINDADO: Guardar progreso nunca puede achicar el patrimonio de una semana.
@@ -4088,7 +4131,7 @@ function App(){
             var b=String(cfg?.bloque||'').toLowerCase();
             if(b==='base'||b==='rehab'||b==='rehabilitacion'){
               var bp={};try{bp=JSON.parse(localStorage.getItem(`ase_${user}_baseProto_${wk.id}_${sess}`)||'{}');}catch(e){}
-              return Object.values(bp||{}).some(function(v){return v==='si'||v==='no';});
+              return Object.entries(bp||{}).some(([id,v])=>!execMeta.omitSeries?.[sess]?.[id]?.all&&(v==='si'||v==='no'));
             }
             var srSess=curSR[sess]||{};
             // Sesión registrada = ejecución real, nunca carga precargada sola.
@@ -4099,8 +4142,9 @@ function App(){
               if(!hasRep)return false;
               var executed=seriesKgNow?.[sess]?.[exId]||{};
               return Object.keys(repsObj).some(function(k){
-                if(!/^r\d+$/.test(k)||!(Number(repsObj[k])>0))return false;
-                return Number(String(executed['k'+k.slice(1)]||'').replace(',','.'))>0;
+                if(!/^r\d+$/.test(k)||ftRepsPositivas(repsObj[k])===null)return false;
+                const omitida=execMeta.omitSeries?.[sess]?.[exId];
+                return !omitida?.all&&!omitida?.[k]&&ftKgPositivo(executed['k'+k.slice(1)])!==null;
               });
             });
             // Fuerza S1/S8: un test/retest válido también es ejecución real.
