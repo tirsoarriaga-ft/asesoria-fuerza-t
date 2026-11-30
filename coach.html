@@ -2232,6 +2232,7 @@ const BLOQUES_LISTA=[['base','Base'],['rehabilitacion','Rehabilitación'],['fuer
 const FT_HIBRIDO_PRIORIDADES=[['prioritario','Prioritario',4],['normal','Normal',3],['mantenimiento','Mantenimiento',2]];
 const ftSeriesEditables=protocolo=>['volumen','intensidad'].includes(protocolo);
 const FT_HIBRIDO_PROTOCOLOS=BLOQUES_LISTA.filter(([id])=>id!=='hibrido');
+const FT_TECNICAS_INTENSIDAD=[['rp','Rest-pause'],['ds','Drop set'],['pa','Parciales'],['as','Asistidas'],['ne','Negativas']];
 function ftLeerSesionPautada(valor){
  try{
    const p=JSON.parse(valor||'null');
@@ -2270,11 +2271,11 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
       return !catalogo.has(claveEjercicio(nombre))&&partes.length>1&&partes.every(n=>catalogo.has(claveEjercicio(n)))?partes:[nombre];
     });
   }));
-  const [prescripciones,setPrescripciones]=useState(()=>detalle.map(g=>Object.fromEntries((g||[]).flat().filter(e=>e.protocolo).map(e=>[e.nombre,{...e,seriesManual:true}]))));
+  const [prescripciones,setPrescripciones]=useState(()=>detalle.map(g=>Object.fromEntries((g||[]).flat().filter(e=>e.protocolo||e.tecnica).map(e=>[e.nombre,{...e,seriesManual:true}]))));
   const [agrupacion,setAgrupacion]=useState(null);
   const intentoGuardado=React.useRef(null);
   const bloqueHibrido=bloque==='hibrido';
-  const prescripcion=nombre=>prescripciones[sesActiva]?.[nombre]||{protocolo:'volumen',prioridad:'normal',series:3};
+  const prescripcion=nombre=>({protocolo:'volumen',prioridad:'normal',series:3,...prescripciones[sesActiva]?.[nombre]});
   const cambiarPauta=(nombre,cambio)=>setPrescripciones(prev=>prev.map((fila,i)=>i===sesActiva?{...fila,[nombre]:{...prescripcion(nombre),...cambio}}:fila));
   const [sesActiva,setSesActiva]=useState(0);
   const [buscar,setBuscar]=useState('');
@@ -2347,7 +2348,12 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
               :h('div',{style:estilo},p.protocolo==='fuerza'?'Según semana':'3 fijas'))
         ),
         p.protocolo==='fuerza'&&h('small',{style:{display:'block',color:'#777',marginTop:'4px'}},'Series, carga y repeticiones según el protocolo de Fuerza.')
-      ));
+      ),
+      (bloque==='intensidad'||bloqueHibrido&&p.protocolo==='intensidad')&&h('label',{style:{display:'block',fontSize:'11px',marginTop:'6px'}},'Técnica de intensificación',
+        h('select',{value:p.tecnica||'',onChange:e=>cambiarPauta(nombre,{tecnica:e.target.value}),style:estilo},
+          h('option',{value:''},'Elección del asesorado'),
+          FT_TECNICAS_INTENSIDAD.map(([id,label])=>h('option',{key:id,value:id},label)))));
+
   }
   async function guardar(){
     // Validar: cada sesión activa (según numSes) debe tener al menos 1 ejercicio
@@ -2378,12 +2384,13 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
     letras.forEach((letra,i)=>{
       const grupos=i<numSes?sesiones[i]:[];
       payload['sesion'+letra]=grupos.map(g=>g.join(' + ')).join(', ');
-      if(bloqueHibrido||grupos.some(g=>g.length>1)||detalle[i]){
+      if(bloqueHibrido||bloque==='intensidad'||grupos.some(g=>g.length>1)||detalle[i]){
         const registros=grupos.map(g=>g.map(nombre=>{
           const id=catalogo.get(claveEjercicio(nombre))?.ID;
           const item={nombre,id:id===undefined?'':String(id)};
+          const p={protocolo:'volumen',prioridad:'normal',series:3,...prescripciones[i]?.[nombre]};
+          if(p.tecnica&&(bloque==='intensidad'||bloqueHibrido&&p.protocolo==='intensidad'))item.tecnica=p.tecnica;
           if(!bloqueHibrido)return item;
-          const p=prescripciones[i]?.[nombre]||{protocolo:'volumen',prioridad:'normal',series:3};
           const anterior=detalle[i]?.flat().find(e=>e.nombre===nombre);
           const inicio=anterior?.protocolo===p.protocolo&&Number(rutina?.BloqueInicio)===Number(bloqueInicio)
             ? (Number(anterior.inicio)||Number(bloqueInicio))
