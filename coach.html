@@ -15,7 +15,7 @@ button,input,select{font-family:inherit;outline:none}
 <body>
 <div id="root"></div>
 <script>
-const {useState,useEffect,useMemo,createElement:h}=React;
+const {useState,useEffect,useMemo,useRef,createElement:h}=React;
 
 // ── CONFIGURACIÓN ─────────────────────────────────────────────────────
 
@@ -3637,7 +3637,7 @@ function FT20ComparativaFotos({llamar,coach=false,inicio,notificar=false}){
     setOcupado(true);setEstado('');
     try{
       const r=await llamar('comparativaInvitar20');
-      const url=new URL('https://fuerza-t-piloto.vercel.app/');
+      const url=new URL('https://asesoria-fuerza-t.vercel.app/');
       url.hash=new URLSearchParams({comparativa:r.token,persona:r.id,nombre:r.nombre}).toString();
       setEnlace(url.toString());
     }catch(e){setEstado(e.message);}
@@ -3791,7 +3791,7 @@ function FT20AnalisisCoach(){
       areaRows.map(([key,l])=>{
         const r=ficha.resumen?.areas?.[key]||{};
         return h('div',{key,style:{padding:'5px 0'}},h('strong',null,l+' · '),
-          key==='VIDEO'?ficha.videos.recibidos+' recibido(s), '+ficha.videos.declarados+' declarado(s)':
+          key==='VIDEO'?ficha.videos.recibidos+' recibido(s), '+ficha.videos.declarados+' declarado(s)'+({NO_GRABE:' · No grabó',NO_ENTRENE:' · No entrenó',NO_PUDE_ENVIAR:' · No pudo enviarlo'}[ficha.resumen?.videoEstado]||''):
           'Cumplimiento '+(r.cumplimientoPct==null?'—':r.cumplimientoPct+'%')+' · Información analizable '+(r.analizablePct==null?'—':r.analizablePct+'%'),
           r.tendencia&&h('div',null,'Tendencia: '+r.tendencia));
       }),
@@ -3921,7 +3921,7 @@ function FT20CoachOficial(){
   }
   async function invitar(p) {
     const r=await llamar('comparativaInvitar20',{asesoradoId:p.id,nombre:p.nombre});
-    const url=new URL('https://fuerza-t-piloto.vercel.app/');
+    const url=new URL('https://asesoria-fuerza-t.vercel.app/');
     url.hash=new URLSearchParams({comparativa:r.token,persona:r.id,nombre:r.nombre}).toString();
     return url.toString();
   }
@@ -3958,7 +3958,7 @@ function FT20CoachOficial(){
       })),
       bienvenidaUI(),
       datos&&h('div',null,
-        [['resumen','Resumen'],['rutina','Rutina'],['dieta','Dieta'],['datos','Datos iniciales'],['fotos','Comparativa']].map(([k,l])=>h('button',{
+        [['resumen','Resumen'],['rutina','✎ Rutina'],['dieta','Dieta'],['datos','Datos iniciales'],['fotos','Comparativa']].map(([k,l])=>h('button',{
           key:k,type:'button',style:{...ft20Boton,background:sub===k?'#126342':'#41524b'},onClick:()=>setSub(k)},l)),
         sub==='resumen'&&h(FT20DatosFichaCoach,{key:p.id+'-resumen',asesoradoId:p.id,nombre:p.nombre,modo:'med'}),
         sub==='rutina'&&h(FT20DatosFichaCoach,{key:p.id+'-marcas',asesoradoId:p.id,nombre:p.nombre,modo:'ent'}),
@@ -4027,6 +4027,19 @@ function FT20EditorRutina({datos,persona,llamar,identificador,musculos,modos}){
     musculo:musculos.includes(d.musculo)?d.musculo:'',tipo:d.tipo||'SOLO',grupo:d.grupo||''})));
   const [bloque,setBloque]=useState(()=>datos.rutina?.cfg.Bloque||'base');
   const [desde,setDesde]=useState('');
+  const semanaDesde=d=>{
+    const a=Date.parse(persona.semana1),b=Date.parse(d);
+    return Number.isFinite(a)&&Number.isFinite(b)?Math.max(1,1+Math.floor((b-a)/604800000)):null;
+  };
+  const alCambiarFecha=d=>{
+    setDesde(d);
+    const numero=semanaDesde(d);
+    if(numero&&bloque!==datos.rutina?.cfg.Bloque)setInicio(numero);
+  };
+  const alCambiarBloque=b=>{
+    setBloque(b);
+    setInicio(b===datos.rutina?.cfg.Bloque?datos.rutina.cfg.BloqueInicio||1:semanaDesde(desde)||inicio);
+  };
   const [inicio,setInicio]=useState(()=>datos.rutina?.cfg.BloqueInicio||1);
   const [estado,setEstado]=useState(''),[ocupado,setOcupado]=useState(false);
   const cambiar=(i,c)=>setFilas(prev=>prev.map((r,j)=>i===j?{...r,...c}:r));
@@ -4037,14 +4050,23 @@ function FT20EditorRutina({datos,persona,llamar,identificador,musculos,modos}){
     setOcupado(true);setEstado('');
     try{
       const d={asesoradoId:persona.id,bloque,desde,inicio,detalle:filas};
-      await llamar('oficialRutina20',{...d,operacionId:identificador('rutina',d)});
-      setEstado('Rutina publicada para la fecha elegida.');
+      const r=await llamar('oficialRutina20',{...d,operacionId:identificador('rutina',d)});
+      setEstado(r.id?'Rutina publicada. Visible desde el '+desde.split('-').reverse().join('/')+'.':'Revisá el estado de la publicación.');
+    }catch(e){setEstado(e.message);}finally{setOcupado(false);}
+  }
+  async function guardarSoloInicio(){
+    setOcupado(true);setEstado('');
+    try{
+      const payload={asesoradoId:persona.id,versionAnterior:datos.rutina.id,desde,inicio};
+      await llamar('oficialInicioBloque20',{...payload,operacionId:identificador('inicioBloque',payload)});
+      setEstado('Inicio del bloque guardado. Vigencia desde '+desde.split('-').reverse().join('/')+'.');
     }catch(e){setEstado(e.message);}finally{setOcupado(false);}
   }
   return h('section',null,h('h3',null,'Editor de rutina'),
-    control(bloque,setBloque,modos.map(a=>op(a)),'Bloque'),
-    h('label',null,'Fecha de vigencia',h('input',{type:'date',style:ft20Campo,value:desde,onChange:e=>setDesde(e.target.value)})),
+    control(bloque,alCambiarBloque,modos.map(a=>op(a,a.charAt(0).toUpperCase()+a.slice(1))),'Bloque'),
+    h('label',null,'Lunes de vigencia',h('input',{type:'date',style:ft20Campo,value:desde,onChange:e=>alCambiarFecha(e.target.value)})),
     h('label',null,'Semana de inicio del bloque ',num(inicio,setInicio,'Semana')),
+    datos.rutina&&h('button',{type:'button',style:ft20Boton,disabled:ocupado||!desde||!inicio,onClick:guardarSoloInicio},'Guardar solo inicio del bloque'),
     filas.map((d,i)=>h('fieldset',{key:i,style:{border:'1px solid #b4c0b8',margin:'8px 0'}},
       h('legend',null,'Ejercicio '+(i+1)),
       control(d.sesion,v=>cambiar(i,{sesion:v}),'ABCDE'.split('').map(a=>op(a)),'Sesión'),
