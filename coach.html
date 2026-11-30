@@ -3477,6 +3477,19 @@ function App(){
 
 const FT20_API_ALTA='https://script.google.com/macros/s/AKfycby25wQXimGVxe0KhykAOhSzbGSNv5isGodl9VvEace80OLfMyDLqaBqGlY35K6XzdJH/exec';
 
+const FT20_COACH_KEY='ft20_coach_acceso';
+function ft20AccesoCoachGuardado(){
+  const enlace=new URLSearchParams(window.location.hash.slice(1));
+  const token=enlace.get('accesoCoach');
+  if(token!==null){
+    enlace.delete('accesoCoach');
+    const otros=enlace.toString();
+    window.history.replaceState(null,'',window.location.pathname+window.location.search+(otros?'#'+otros:''));
+  }
+  if(token&&/^[a-f0-9]{64}$/i.test(token))return token;
+  return localStorage.getItem(FT20_COACH_KEY)||sessionStorage.getItem(FT20_COACH_KEY)||'';
+}
+
 async function ft20AltaLlamar(accion,datos={}){
   const r=await fetch(FT20_API_ALTA,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
     body:JSON.stringify({accion,...datos})});
@@ -3864,7 +3877,7 @@ function FT20AnalisisCoach(){
 
 function FT20CoachOficial(){
   const [tab,setTab]=useState('personas');
-  const [acceso,setAcceso]=useState(()=>sessionStorage.getItem('ft20_coach_acceso')||'');
+  const [acceso]=useState(ft20AccesoCoachGuardado);
   const [padron,setPadron]=useState(null),[persona,setPersona]=useState(null);
   const [estado,setEstado]=useState(''),[ocupado,setOcupado]=useState(false);
   const [alta,setAlta]=useState(false),[bienvenida,setBienvenida]=useState('');
@@ -3889,7 +3902,8 @@ function FT20CoachOficial(){
   }
   async function clientes(){
     const r=await llamar('oficialPadron20');setPadron(r.personas);
-    sessionStorage.setItem('ft20_coach_acceso',acceso.trim());
+    sessionStorage.setItem(FT20_COACH_KEY,acceso.trim());
+    localStorage.setItem(FT20_COACH_KEY,acceso.trim());
   }
   useEffect(()=>{if(acceso.trim())hacer(clientes);},[]);
   function abrirTab(destino) {
@@ -4009,9 +4023,15 @@ function FT20CoachOficial(){
       padron&&[['personas','Asesorados'],['espejo','En curso'],['analisis','Análisis'],['video','Videos']].map(([k,l])=>
         h('button',{key:k,type:'button',onClick:()=>abrirTab(k),disabled:ocupado,style:{...ft20Boton,background:tab===k?'#126342':'#41524b'}},l))),
     estado&&h('div',{style:ft20Panel,role:'status'},estado),
-    !padron?h('form',{style:ft20Panel,onSubmit:e=>{e.preventDefault();hacer(clientes);}},
-      h('label',null,'Acceso Coach',h('input',{type:'password',style:ft20Campo,value:acceso,onChange:e=>setAcceso(e.target.value),required:true})),
-      submit('Entrar')):tab==='espejo'?verEspejo():tab==='analisis'?h(FT20AnalisisCoach,null):tab==='video'?verVideos():
+    padron&&btn('Cerrar sesión',()=>{
+      localStorage.removeItem(FT20_COACH_KEY);
+      sessionStorage.removeItem(FT20_COACH_KEY);
+      window.location.reload();
+    }),
+    !padron?h('section',{style:ft20Panel},ocupado?'Abriendo Coach…':
+      acceso?h(React.Fragment,null,btn('Reintentar',()=>hacer(clientes)),
+        h('p',null,'Si el acceso cambió, abrí el enlace privado más reciente.')):
+      h('p',null,'Abrí tu enlace privado de Coach una vez en este navegador.')):tab==='espejo'?verEspejo():tab==='analisis'?h(FT20AnalisisCoach,null):tab==='video'?verVideos():
       alta?altaUI():persona?verPersona():h('section',{style:ft20Panel},
         btn('Nueva alta',()=>{setAlta(true);setBienvenida('');}),btn('Actualizar',()=>hacer(clientes)),
         h('input',{style:ft20Campo,value:buscar,onChange:e=>setBuscar(e.target.value),placeholder:'Buscar por nombre'}),
@@ -4054,19 +4074,10 @@ function FT20EditorRutina({datos,persona,llamar,identificador,musculos,modos}){
       setEstado(r.id?'Rutina publicada. Visible desde el '+desde.split('-').reverse().join('/')+'.':'Revisá el estado de la publicación.');
     }catch(e){setEstado(e.message);}finally{setOcupado(false);}
   }
-  async function guardarSoloInicio(){
-    setOcupado(true);setEstado('');
-    try{
-      const payload={asesoradoId:persona.id,versionAnterior:datos.rutina.id,desde,inicio};
-      await llamar('oficialInicioBloque20',{...payload,operacionId:identificador('inicioBloque',payload)});
-      setEstado('Inicio del bloque guardado. Vigencia desde '+desde.split('-').reverse().join('/')+'.');
-    }catch(e){setEstado(e.message);}finally{setOcupado(false);}
-  }
   return h('section',null,h('h3',null,'Editor de rutina'),
     control(bloque,alCambiarBloque,modos.map(a=>op(a,a.charAt(0).toUpperCase()+a.slice(1))),'Bloque'),
     h('label',null,'Lunes de vigencia',h('input',{type:'date',style:ft20Campo,value:desde,onChange:e=>alCambiarFecha(e.target.value)})),
     h('label',null,'Semana de inicio del bloque ',num(inicio,setInicio,'Semana')),
-    datos.rutina&&h('button',{type:'button',style:ft20Boton,disabled:ocupado||!desde||!inicio,onClick:guardarSoloInicio},'Guardar solo inicio del bloque'),
     filas.map((d,i)=>h('fieldset',{key:i,style:{border:'1px solid #b4c0b8',margin:'8px 0'}},
       h('legend',null,'Ejercicio '+(i+1)),
       control(d.sesion,v=>cambiar(i,{sesion:v}),'ABCDE'.split('').map(a=>op(a)),'Sesión'),
