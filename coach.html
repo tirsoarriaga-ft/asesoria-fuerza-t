@@ -15,7 +15,7 @@ button,input,select{font-family:inherit;outline:none}
 <body>
 <div id="root"></div>
 <script>
-const {useState,useEffect,useMemo,useRef,createElement:h}=React;
+const {useState,useEffect,useMemo,createElement:h}=React;
 
 // ── CONFIGURACIÓN ─────────────────────────────────────────────────────
 
@@ -87,7 +87,6 @@ async function ftV9SaveVerified(payload,action,predicate){
  throw new Error('No se pudo verificar el cambio en Sheets. Conservá el borrador y revisá antes de repetir.');
 }
 
-const COACH_PIN='1234'; // ← cambiá por tu PIN
 
 const G='#1D9E75',B='#378ADD',O='#D97706',R='#EF4444',AC='#E8541A';
 const GRAD='linear-gradient(135deg,#E8541A,#C0392B)';
@@ -309,38 +308,15 @@ function SensBadge({val}){
 }
 
 // ── PIN SCREEN ────────────────────────────────────────────────────────
-function PinScreen({onUnlock}){
-  const [pin,setPin]=useState('');
-  const [shake,setShake]=useState(false);
-  const tryPin=p=>{
-    if(p===COACH_PIN){onUnlock();}
-    else{setShake(true);setPin('');setTimeout(()=>setShake(false),600);}
-  };
-  const press=d=>{
-    const next=pin+d;
-    if(next.length<=6)setPin(next);
-    if(next.length>=4)tryPin(next);
-  };
-  const KEYS=['1','2','3','4','5','6','7','8','9','','0','⌫'];
-  return h('div',{style:{maxWidth:'380px',margin:'0 auto',minHeight:'100vh',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'40px 24px',background:'#fff'}},
-    h('div',{style:{fontSize:'36px',marginBottom:'12px'}},''),
-    h('div',{style:{fontSize:'20px',fontWeight:'800',marginBottom:'4px'}},'Panel del Coach'),
-    h('div',{style:{fontSize:'13px',color:'#999',marginBottom:'32px'}},'Ingresá tu PIN'),
-    h('div',{style:{display:'flex',gap:'12px',marginBottom:'24px',transform:shake?'translateX(-8px)':'none',transition:'transform 0.1s'}},
-      [0,1,2,3].map(i=>h('div',{key:i,style:{width:'14px',height:'14px',borderRadius:'50%',background:i<pin.length?'#111':'#E0E0E0',transition:'background 0.15s'}}))
-    ),
-    h('div',{style:{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:'10px',width:'220px'}},
-      KEYS.map((k,i)=>k===''?h('div',{key:i}):h('button',{key:i,onClick:()=>k==='⌫'?setPin(p=>p.slice(0,-1)):press(k),
-        style:{height:'56px',fontSize:k==='⌫'?'20px':'18px',fontWeight:'700',background:k==='⌫'?'#F5F5F5':'#F8F8F8',border:'1px solid rgba(0,0,0,0.08)',borderRadius:'10px',cursor:'pointer',color:'#111'}},k))
-    )
-  );
-}
+
 
 // ── CLIENT LIST ───────────────────────────────────────────────────────
 function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSelect,onRefresh}){
   const statusOrder={red:0,yellow:1,green:2,grey:3};
   const [soloSinRevisar,setSoloSinRevisar]=useState(false);
   const [busquedaAse,setBusquedaAse]=useState('');
+  const [basicosOpen,setBasicosOpen]=useState(false);
+  const [basicSel,setBasicSel]=useState(null);
   // ── Alta + onboarding ─────────────────────────────────────────────
   const [showAlta,setShowAlta]=useState(false);
   const [altaForm,setAltaForm]=useState({asesorado:'',plan:'online',fechaInicio:'',monto:''});
@@ -363,9 +339,9 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
     }else if(p==='presencial'){
       mensaje='¡Bienvenido a Fuerza T!\n\nPara arrancar necesitamos completar dos pasos:\n\n1. Completá tus datos iniciales\n'+cuestionario+'\n\nAhí voy a tener tus datos de base, objetivo, experiencia y antecedentes relevantes.\n\n2. Entrá a tu app\n'+app+'\n\nAhí vas a tener tu planificación y el registro de tu proceso.\n\nLos días y horarios de entrenamiento los coordinamos directamente según disponibilidad.';
     }else{
-      mensaje='¡Bienvenido a Fuerza T!\n\nEntrá a tu app Básica: '+app+'\n\nElegí los días que vas a entrenar y la rutina que querés seguir.';
+      mensaje='¡Bienvenido a Fuerza T!\n\nPara empezar:\n\n1. Completá tus datos iniciales\n'+cuestionario+'\n\n2. Entrá a tu app\n'+app+'\n\nDesde ahí vas a poder elegir tu estructura de entrenamiento, bloque y registrar tu progreso durante el ciclo.';
     }
-    return{id,cuestionario:p==='basico'?'':cuestionario,app,mensaje};
+    return{id,cuestionario,app,mensaje};
   };
   async function copiarTexto(txt){
     try{await navigator.clipboard.writeText(txt);setAltaMsg('Mensaje copiado ✓');return true;}catch(e){}
@@ -403,6 +379,9 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
     finally{setAltaSaving(false);}
   };
   const getObj=name=>{const r=(phaseRows||[]).filter(x=>String(x.Asesorado||'').trim().toLowerCase()===name.toLowerCase()).slice(-1)[0];return ({definicion:'deficit',volumen:'superavit',recomposicion:'mantenimiento'})[String(r?.Fase||'').trim().toLowerCase()]||'';};
+  const basicos=(maestra||[]).filter(a=>planNorm(a.Plan)==='basico'&&String(a.Estado||'').toLowerCase()!=='baja').sort((a,b)=>String(a.Asesorado||'').localeCompare(String(b.Asesorado||''),'es',{sensitivity:'base'}));
+  const basicOnboarding=basicSel?buildOnboarding(String(basicSel.AsesoradoID||''),{plan:'basico'}):null;
+
   // Calcular los 2 SemanIDs más recientes de todos los reportes
   var semsRecientes=useMemo(function(){
     var allSems={};
@@ -485,6 +464,25 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
       )
     ),
     h('div',{style:{padding:'12px'}},
+      h('div',{style:{...card,padding:'0',overflow:'hidden',marginBottom:'12px',border:'1px solid rgba(0,0,0,.08)'}},
+        h('button',{onClick:()=>setBasicosOpen(v=>!v),style:{width:'100%',border:'none',background:'#fff',padding:'13px 14px',display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer'}},
+          h('div',{style:{textAlign:'left'}},
+            h('div',{style:{fontSize:'13px',fontWeight:'900',color:'#111'}},'Básicos'),
+            h('div',{style:{fontSize:'10px',color:'#999',marginTop:'2px'}},basicos.length+' cliente'+(basicos.length===1?'':'s')+' · sin seguimiento')
+          ),
+          h('span',{style:{fontSize:'16px',color:'#999'}},basicosOpen?'⌃':'⌄')
+        ),
+        basicosOpen&&h('div',{style:{borderTop:'1px solid #eee'}},
+          basicos.length===0?h('div',{style:{padding:'14px',fontSize:'11px',color:'#999'}},'No hay clientes Básicos activos.'):
+          basicos.map((a,i)=>h('button',{key:String(a.AsesoradoID||a.Asesorado||i),onClick:()=>{setBasicSel(a);setAltaMsg('');},style:{width:'100%',border:'none',borderBottom:i<basicos.length-1?'1px solid #f0f0f0':'none',background:'#fff',padding:'11px 14px',display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer',textAlign:'left'}},
+            h('div',null,
+              h('div',{style:{fontSize:'13px',fontWeight:'800',color:'#111'}},String(a.Asesorado||'Sin nombre')),
+              h('div',{style:{fontSize:'10px',color:'#999',marginTop:'2px'}},'ID '+String(a.AsesoradoID||'—')+' · Inicio '+String(a.FechaInicio||'—'))
+            ),
+            h('span',{style:{fontSize:'14px',color:'#aaa'}},'›')
+          ))
+        )
+      ),
       clients.length===0&&h('div',{style:{textAlign:'center',padding:'60px 20px',color:'#999'}},
         h('div',{style:{fontSize:'40px',marginBottom:'12px'}},''),
         h('div',{style:{fontSize:'14px',fontWeight:'600'}},'No hay datos todavía'),
@@ -560,12 +558,37 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
       })
     ),
     // ── FICHA BÁSICO · onboarding recuperable ──
+    basicSel&&h('div',{onClick:()=>setBasicSel(null),style:{position:'fixed',inset:0,background:'rgba(0,0,0,.45)',zIndex:110,display:'flex',alignItems:'flex-end'}},
+      h('div',{onClick:e=>e.stopPropagation(),style:{background:'#fff',borderRadius:'16px 16px 0 0',width:'100%',maxWidth:'480px',margin:'0 auto',padding:'20px 18px 30px',maxHeight:'90vh',overflowY:'auto'}},
+        h('div',{style:{width:'36px',height:'4px',background:'#E0E0E0',borderRadius:'2px',margin:'0 auto 16px'}}),
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',marginBottom:'14px'}},
+          h('div',null,
+            h('div',{style:{fontSize:'18px',fontWeight:'900'}},String(basicSel.Asesorado||'Cliente Básico')),
+            h('div',{style:{fontSize:'11px',color:'#999',marginTop:'3px'}},'Básico · ID '+String(basicSel.AsesoradoID||'—'))
+          ),
+          h('button',{onClick:()=>setBasicSel(null),style:{border:'none',background:'#F3F4F6',borderRadius:'8px',padding:'6px 9px',fontSize:'12px',cursor:'pointer'}},'Cerrar')
+        ),
+        h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px',marginBottom:'12px'}},
+          h('div',{style:{background:'#F8FAFC',borderRadius:'9px',padding:'10px'}},h('div',{style:{fontSize:'9px',fontWeight:'800',color:'#999'}},'INICIO / PAGO'),h('div',{style:{fontSize:'12px',fontWeight:'800',marginTop:'4px'}},String(basicSel.FechaInicio||basicSel.FechaCobro||'—'))),
+          h('div',{style:{background:'#F8FAFC',borderRadius:'9px',padding:'10px'}},h('div',{style:{fontSize:'9px',fontWeight:'800',color:'#999'}},'PLAN'),h('div',{style:{fontSize:'12px',fontWeight:'800',marginTop:'4px'}},'Básico'))
+        ),
+        basicOnboarding&&h('div',null,
+          h('div',{style:{display:'grid',gap:'8px',marginBottom:'12px'}},
+            h('div',{style:{background:'#F8FAFC',borderRadius:'9px',padding:'10px'}},h('div',{style:{fontSize:'10px',fontWeight:'800',color:'#999'}},'1 · DATOS INICIALES'),h('div',{style:{fontSize:'11px',color:'#333',marginTop:'4px',wordBreak:'break-all'}},basicOnboarding.cuestionario)),
+            h('div',{style:{background:'#F8FAFC',borderRadius:'9px',padding:'10px'}},h('div',{style:{fontSize:'10px',fontWeight:'800',color:'#999'}},'2 · APP BÁSICA'),h('div',{style:{fontSize:'11px',color:'#333',marginTop:'4px',wordBreak:'break-all'}},basicOnboarding.app))
+          ),
+          h('div',{style:{background:'#111',color:'#fff',borderRadius:'12px',padding:'13px',fontSize:'12px',lineHeight:'1.55',whiteSpace:'pre-wrap',marginBottom:'10px'}},basicOnboarding.mensaje),
+          altaMsg&&h('div',{style:{fontSize:'12px',color:altaMsg.includes('✓')?G:'#B42318',fontWeight:'700',marginBottom:'10px'}},altaMsg),
+          h('button',{onClick:()=>copiarTexto(basicOnboarding.mensaje),style:{width:'100%',padding:'13px',border:'none',borderRadius:'10px',background:G,color:'#fff',fontSize:'13px',fontWeight:'800',cursor:'pointer'}},'Copiar mensaje de alta')
+        )
+      )
+    ),
     // ── MODAL: Alta + onboarding ──
     showAlta&&h('div',{onClick:()=>!altaSaving&&setShowAlta(false),style:{position:'fixed',inset:0,background:'rgba(0,0,0,0.45)',zIndex:100,display:'flex',alignItems:'flex-end'}},
       h('div',{onClick:e=>e.stopPropagation(),style:{background:'#fff',borderRadius:'16px 16px 0 0',width:'100%',maxWidth:'480px',margin:'0 auto',padding:'20px 18px 32px',maxHeight:'90vh',overflowY:'auto'}},
         h('div',{style:{width:'36px',height:'4px',background:'#E0E0E0',borderRadius:'2px',margin:'0 auto 16px'}}),
         h('div',{style:{fontSize:'18px',fontWeight:'800',marginBottom:'4px'}},altaResult?'Onboarding listo':'Nuevo asesorado'),
-        h('div',{style:{fontSize:'12px',color:'#999',marginBottom:'16px'}},altaResult?'Alta confirmada. Copiá el mensaje para compartirlo por WhatsApp.':'Cargá sólo los datos administrativos. El resto lo responde el cliente.'),
+        h('div',{style:{fontSize:'12px',color:'#999',marginBottom:'16px'}},altaResult?'Alta creada. Mandale un único mensaje con los dos pasos.':'Cargá sólo los datos administrativos. El resto lo responde el cliente.'),
         !altaResult&&h('div',null,
           h('div',{style:{marginBottom:'12px'}},
             h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#444',marginBottom:'4px'}},'Nombre *'),
@@ -588,7 +611,7 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
         ),
         altaResult&&h('div',null,
           h('div',{style:{display:'grid',gap:'8px',marginBottom:'12px'}},
-            altaResult.cuestionario&&h('div',{style:{background:'#F8FAFC',borderRadius:'9px',padding:'10px'}},h('div',{style:{fontSize:'10px',fontWeight:'800',color:'#999'}},'DATOS INICIALES'),h('div',{style:{fontSize:'11px',color:'#333',marginTop:'4px',wordBreak:'break-all'}},altaResult.cuestionario)),
+            h('div',{style:{background:'#F8FAFC',borderRadius:'9px',padding:'10px'}},h('div',{style:{fontSize:'10px',fontWeight:'800',color:'#999'}},'1 · DATOS INICIALES'),h('div',{style:{fontSize:'11px',color:'#333',marginTop:'4px',wordBreak:'break-all'}},altaResult.cuestionario)),
             h('div',{style:{background:'#F8FAFC',borderRadius:'9px',padding:'10px'}},h('div',{style:{fontSize:'10px',fontWeight:'800',color:'#999'}},'2 · APP'),h('div',{style:{fontSize:'11px',color:'#333',marginTop:'4px',wordBreak:'break-all'}},altaResult.app))
           ),
           h('div',{style:{background:'#111',color:'#fff',borderRadius:'12px',padding:'13px',fontSize:'12px',lineHeight:'1.55',whiteSpace:'pre-wrap',marginBottom:'10px'}},altaResult.mensaje),
@@ -1457,9 +1480,51 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
         DTABS.map(t=>h('button',{key:t.id,onClick:()=>setTab(t.id),style:{flex:'0 0 auto',padding:'8px 9px',fontSize:'11px',fontWeight:tab===t.id?'700':'400',cursor:'pointer',borderRadius:'8px',border:'none',background:tab===t.id?'#111':'transparent',color:tab===t.id?'#fff':'#999',transition:'all 0.15s'}},t.l))
       ),
 
-      tab==='med'&&aseIdDiag&&h(FT20DatosFichaCoach,{key:aseIdDiag+'-med',modo:'med',asesoradoId:aseIdDiag,nombre:name}),
+      // TAB: TENDENCIAS
+      tab==='med'&&h('div',null,
+        (()=>{
+          const hb=HIST_BASE[normName(name)]||null;
+          const pesoBase=pesosTodos.length?pesosTodos[0].p:(hb?hb.p:(pesos[0]||null));
+          const cinBase=cinturasTodos.length?cinturasTodos[0].c:(hb?hb.c:(cinturas[0]||null));
+          const pesoActual=pesosTodos.length?pesosTodos[pesosTodos.length-1].p:null;
+          const cinActual=cinturasTodos.length?cinturasTodos[cinturasTodos.length-1].c:null;
+          const pesoColor=pesoActual&&pesoBase?(pesoActual<pesoBase?G:pesoActual>pesoBase?R:'#111'):'#111';
+          const cinColor=cinActual&&cinBase?(cinActual<cinBase?G:cinActual>cinBase?R:'#111'):'#111';
+          const pesoDelta=pesoActual&&pesoBase?(' ('+(pesoActual-pesoBase>0?'+':'')+(pesoActual-pesoBase).toFixed(1)+'kg)'):'';
+          const cinDelta=cinActual&&cinBase?(' ('+(cinActual-cinBase>0?'+':'')+(cinActual-cinBase).toFixed(1)+'cm)'):'';
+          return h('div',null,
+            hb&&!medicionesHistoricas?.length&&h('div',{style:{...card,background:'#F8F8F8',marginBottom:'10px'}},
+              h('div',{style:{...lbl,marginBottom:'6px'}},'Referencia pre-app ('+hb.n+' semanas)'),
+              h('div',{style:{display:'flex',gap:'16px'}},
+                h('div',null,h('div',{style:{fontSize:'11px',color:'#999'}},'Peso base'),h('div',{style:{fontSize:'16px',fontWeight:'800'}},hb.p+' kg')),
+                h('div',null,h('div',{style:{fontSize:'11px',color:'#999'}},'Cintura base'),h('div',{style:{fontSize:'16px',fontWeight:'800'}},hb.c+' cm'))
+              )
+            ),
+            h('div',{style:card},
+              h('div',{style:{...lbl,marginBottom:'8px'}},'Peso'),
+              h(FtMedTimeline,{points:pesosTodos,kind:'p'}),
+              pesoActual&&h('div',{style:{display:'flex',justifyContent:'space-between',marginTop:'6px',fontSize:'12px'}},
+                h('span',{style:{color:'#666'}},'Base: '+(pesoBase||'—')+' kg'),
+                h('span',{style:{fontWeight:'700',color:pesoColor}},pesoActual+' kg'+pesoDelta)
+              )
+            ),
+            h('div',{style:card},
+              h('div',{style:{...lbl,marginBottom:'8px'}},'Cintura'),
+              h(FtMedTimeline,{points:cinturasTodos,kind:'c'}),
+              cinActual&&h('div',{style:{display:'flex',justifyContent:'space-between',marginTop:'6px',fontSize:'12px'}},
+                h('span',{style:{color:'#666'}},'Base: '+(cinBase||'—')+' cm'),
+                h('span',{style:{fontWeight:'700',color:cinColor}},cinActual+' cm'+cinDelta)
+              )
+            ),
+            h('div',{style:card},
+              h('div',{style:{...lbl,marginBottom:'8px'}},'Compliance comidas'),
+              comps.length>=2?h(LineChart,{data:comps,color:O,h:90,labels:labels}):h('div',{style:{color:'#bbb',fontSize:'12px',textAlign:'center',padding:'16px'}},'Faltan más semanas')
+            )
+          );
+        })()
+      ),
+
       // TAB: ENTRENAMIENTO
-      tab==='ent'&&aseIdDiag&&h(FT20DatosFichaCoach,{key:aseIdDiag+'-ent',modo:'ent',asesoradoId:aseIdDiag,nombre:name}),
       tab==='ent'&&h('div',null,
         exNames.length===0
           ?h('div',{style:{...card,textAlign:'center',padding:'30px',color:'#999'}},
@@ -1515,9 +1580,6 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
       tab==='dieta'&&h(FTV9DietaPanel,{name,asesoradoId:aseIdDiag}),
       tab==='diag'&&h(DiagnosticoPanel,{rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas}),
       tab==='fase'&&h(FtPhasePanel,{name,rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas,phaseRows,onRefresh}),
-      tab==='hist'&&rutina?.AsesoradoID&&h(FT20ComparativaFotos,{key:rutina.AsesoradoID,coach:true,inicio:rutina.AsesoradoID,
-        llamar:(accion,datos)=>ft20AltaLlamar(accion,{acceso:sessionStorage.getItem('ft20_coach_acceso')||'',
-          asesoradoId:rutina.AsesoradoID,nombre:name,...datos})}),
       tab==='hist'&&h('div',null,
         h(HistorialV2,{name:name,asesoradoId:(rutina&&rutina.AsesoradoID)||'',decisiones:decisiones||[]}),
         h('div',{style:{marginTop:'24px',paddingTop:'16px',borderTop:'1px solid rgba(0,0,0,0.08)'}},
@@ -2146,8 +2208,8 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
   const semActual=(()=>{
     const fi=String((rutina&&rutina.FechaInicio)||'').trim();
     if(!fi)return null;
-    const d=new Date(fi+'T00:00:00');
-    if(isNaN(d.getTime()))return null;
+    const d=ftParseFechaInicio(fi);
+    if(!d)return null;
     const day=d.getDay();const diff=(day===0?-6:1-day);
     const lunes=new Date(d);lunes.setDate(d.getDate()+diff);
     const hoy=new Date();hoy.setHours(0,0,0,0);
@@ -2201,14 +2263,16 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
     for(let i=0;i<numSes;i++){
       if(!sesiones[i]||sesiones[i].length===0){setMsg('La sesión '+letras[i]+' está vacía. Agregá al menos un ejercicio.');setSesActiva(i);return;}
     }
+    if(!Number.isInteger(Number(bloqueInicio))||Number(bloqueInicio)<1){setMsg('Ingresá la semana de inicio del bloque.');return;}
     setSaving(true);setMsg('');
-    const payload={action:'guardarRutina',asesorado:name,versionId:'ftrut_'+Date.now()+'_'+Math.random().toString(36).slice(2,10),vigenteDesde:new Date().toISOString().slice(0,10),bloque:bloque,bloqueInicio:bloqueInicio,numSesiones:numSes,series:(bloque==='volumen'?series:'')};
+    const payload={action:'guardarRutina',asesoradoId:rutina?.AsesoradoID||'',asesorado:name,versionId:'ftrut_'+Date.now()+'_'+Math.random().toString(36).slice(2,10),vigenteDesde:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),bloque:bloque,bloqueInicio:bloqueInicio,numSesiones:numSes,series:(bloque==='volumen'?series:'')};
     // Sesiones A-E: las activas con sus ejercicios (coma), las que sobran vacías ("")
     letras.forEach((l,i)=>{ payload['sesion'+l]=(i<numSes)?(sesiones[i]||[]).join(', '):''; });
     try{
       await ftV9SaveVerified(payload,'rutinas',r=>{
         const normName=x=>String(x||'').trim().toLowerCase();
-        return normName(r.Asesorado)===normName(name)&&
+        return (payload.asesoradoId?String(r.AsesoradoID)===String(payload.asesoradoId):normName(r.Asesorado)===normName(name))&&
+          String(r.PautaVersionId)===payload.versionId&&Number(r.BloqueInicio)===Number(bloqueInicio)&&
           String(r.Bloque||'').toLowerCase()===String(bloque).toLowerCase()&&
           Number(r.NumSesiones)===Number(numSes)&&
           letras.slice(0,numSes).every((l,i)=>String(r['Sesion'+l]||'')===(sesiones[i]||[]).join(', '));
@@ -2258,7 +2322,7 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
           ?h('div',{style:{background:'#EAF7F2',border:'1px solid #A3DFC8',borderRadius:'8px',padding:'10px',marginBottom:'8px'}},
               h('div',{style:{fontSize:'12px',color:'#065F46',fontWeight:'700',marginBottom:'2px'}},name+' está en su semana '+semActual),
               h('div',{style:{fontSize:'11px',color:'#047857',lineHeight:'1.4'}},'Para que arranque en la semana 1 de este bloque (test/pauta inicial), poné '+semActual+'.'),
-              h('button',{onClick:()=>setBloqueInicio(semActual),style:{marginTop:'6px',background:G,color:'#fff',border:'none',borderRadius:'6px',padding:'5px 10px',fontSize:'11px',fontWeight:'700',cursor:'pointer'}},'Usar '+semActual+' (arranca en semana 1)')
+              h('button',{onClick:()=>setBloqueInicio(semActual),style:{marginTop:'6px',background:G,color:'#fff',border:'none',borderRadius:'6px',padding:'5px 10px',fontSize:'11px',fontWeight:'700',cursor:'pointer'}},'Iniciar bloque esta semana ('+semActual+')')
             )
           :h('div',{style:{fontSize:'11px',color:'#999',marginBottom:'6px'}},'No se pudo calcular la semana actual (falta FechaInicio). Poné el número de la semana actual del asesorado.'),
         h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
@@ -3320,7 +3384,6 @@ function HistorialV2({name,asesoradoId,decisiones}){
 }
 
 function App(){
-  const [unlocked,setUnlocked]=useState(()=>sessionStorage.getItem('coach_ok')==='1');
   const [loading,setLoading]=useState(false);
   const [data,setData]=useState({});
   const [rutinas,setRutinas]=useState([]);
@@ -3339,7 +3402,6 @@ function App(){
   const [selected,setSelected]=useState(null);
   const [error,setError]=useState(null);
   const [appTab,setAppTab]=useState('lista');
-  const unlock=()=>{sessionStorage.setItem('coach_ok','1');setUnlocked(true);};
   const loadData=()=>{
     setLoading(true);setError(null);
     Promise.all([
@@ -3447,8 +3509,7 @@ function App(){
       setData(grouped);setRutinas(rutsCompletas);setDecisiones(decs||[]);
     }).catch(()=>setError('Error al cargar datos.')).finally(()=>setLoading(false));
   };
-  useEffect(()=>{if(unlocked)loadData();},[unlocked]);
-  if(!unlocked)return h(PinScreen,{onUnlock:unlock});
+  useEffect(()=>{loadData();},[]);
   if(loading)return h('div',{style:{maxWidth:'480px',margin:'0 auto',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:'100vh',background:'#fff'}},h('div',{style:{fontSize:'14px',color:'#999'}},'Cargando datos...'));
   if(error)return h('div',{style:{maxWidth:'480px',margin:'0 auto',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:'100vh',background:'#fff',padding:'40px'}},h('div',{style:{fontSize:'14px',color:'#666',marginBottom:'20px',textAlign:'center'}},error),h('button',{onClick:loadData,style:{background:'#111',color:'#fff',border:'none',borderRadius:'8px',padding:'12px 24px',fontSize:'14px',cursor:'pointer'}},'Reintentar'));
   if(selected){
@@ -3458,652 +3519,22 @@ function App(){
   }
   return h('div',null,
     h('div',{style:{paddingBottom:'60px'}},
-      appTab==='lista'&&h(FT20AltaCoach,null),
-      appTab==='lista'&&h(FT20Revision,{coach:true}),
       appTab==='lista'&&h(ClientList,{data,rutinas,maestra,decisiones,videosPend,phaseRows,onSelect:setSelected,onRefresh:loadData}),
-      appTab==='semv2'&&h(FT20AnalisisCoach,null),
+      appTab==='semv2'&&h(FTV9AnalisisSemanal,{data:data,rutinas:rutinas,devoluciones:devoluciones,videos:videos,onRefresh:loadData}),
       appTab==='mensualv2'&&h(MensualV2,{maestra:maestra,data:data,rutinas:rutinas,decisiones:decisiones,videos:videos}),
       appTab==='vids'&&h(VideosGlobal,{onSelect:setSelected}),
       appTab==='cobros'&&h(CobrosPanel,{maestra,pagos,onRefresh:loadData}),
-
+      appTab==='prueba'&&h(Prueba14Panel,{maestra,pagos,data})
     ),
     h('div',{style:{position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:'480px',background:'#fff',borderTop:'1px solid rgba(0,0,0,0.08)',display:'flex',zIndex:20}},
-      [{v:'lista',l:'Asesorados',ic:'👥'},{v:'semv2',l:'Análisis',ic:'✓'},{v:'mensualv2',l:'Mensual',ic:'📆'},{v:'vids',l:'Videos',ic:'🎬'},{v:'cobros',l:'Cobros',ic:'💰'}].map(t=>
+      [{v:'lista',l:'Asesorados',ic:'👥'},{v:'semv2',l:'Análisis',ic:'✓'},{v:'mensualv2',l:'Mensual',ic:'📆'},{v:'vids',l:'Videos',ic:'🎬'},{v:'cobros',l:'Cobros',ic:'💰'},{v:'prueba',l:'Prueba',ic:'🧪'}].map(t=>
         h('button',{key:t.v,onClick:()=>setAppTab(t.v),style:{flex:1,padding:'10px 2px 14px',fontSize:'10px',background:'none',border:'none',borderTop:appTab===t.v?'2px solid #111':'2px solid transparent',cursor:'pointer',display:'flex',flexDirection:'column',alignItems:'center',gap:'2px',color:appTab===t.v?'#111':'#999',fontWeight:appTab===t.v?'700':'400'}},h('span',{style:{fontSize:'18px'}},t.ic),t.l)
       )
     )
   );
 }
 
-const FT20_API_ALTA='https://script.google.com/macros/s/AKfycby25wQXimGVxe0KhykAOhSzbGSNv5isGodl9VvEace80OLfMyDLqaBqGlY35K6XzdJH/exec';
-
-async function ft20AltaLlamar(accion,datos={}){
-  const r=await fetch(FT20_API_ALTA,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
-    body:JSON.stringify({accion,...datos})});
-  if(!r.ok)throw Error('No se pudo conectar con la API Web Piloto.');
-  const j=await r.json();
-  if(!j.ok)throw Error(j.error);
-  return j;
-}
-const ft20Panel={background:'#fff',color:'#14251c',border:'1px solid #a4b9ae',padding:16,borderRadius:12,margin:12,colorScheme:'light'};
-const ft20Campo={display:'block',width:'100%',boxSizing:'border-box',padding:8,margin:'4px 0 12px',background:'#fff',color:'#14251c',border:'1px solid #708479',borderRadius:4};
-const ft20Boton={padding:'8px 12px',margin:'4px 6px 4px 0',background:'#126342',color:'#fff',border:0,borderRadius:6};
-function ft20FechaVista(fecha){return fecha.split('-').reverse().join('/');}
-function FT20AltaCoach(){
-  const [abierto,setAbierto]=useState(false), [acceso,setAcceso]=useState(()=>sessionStorage.getItem('ft20_coach_acceso')||'');
-  const [catalogo,setCatalogo]=useState(null),[mensaje,setMensaje]=useState(''),[ocupado,setOcupado]=useState(false);
-  const [nombre,setNombre]=useState('Piloto Prueba Luna'),[plan,setPlan]=useState('PRESENCIAL');
-  const [ejercicio,setEjercicio]=useState(''),[series,setSeries]=useState('3'),[reps,setReps]=useState('9');
-  const [alta,setAlta]=useState(null);
-  async function ejecutar(accion){
-    setOcupado(true);setMensaje('');
-    try{
-      const r=await ft20AltaLlamar(accion,{acceso:acceso.trim(),nombre:accion==='altaBaja'?alta.nombre:nombre,plan,ejercicio,series,reps});
-      sessionStorage.setItem('ft20_coach_acceso',acceso.trim());
-      if(accion==='altaCatalogo'){
-        setCatalogo(r.ejercicios);
-        setEjercicio(String(r.ejercicios[0]?.id||''));
-      }else if(accion==='altaCrear'){
-        setAlta(r);
-        setMensaje((r.existente?'La ficha ya existe: ':'Ficha creada: ')+r.nombre+' · Semana 1: '+ft20FechaVista(r.semana));
-      }else{
-        setAlta(null);setMensaje('Ficha ficticia desvinculada.');
-      }
-    }catch(e){setMensaje(e.message);}
-    finally{setOcupado(false);}
-  }
-  if(!abierto)return h('button',{style:{...ft20Boton,margin:12},onClick:()=>setAbierto(true)},'Alta de prueba 2.0');
-  const entrada=(label,value,change,extra={})=>h('label',null,label,h('input',{style:ft20Campo,value,disabled:ocupado,
-    onChange:e=>change(e.target.value),...extra}));
-  return h('section',{style:ft20Panel},h('h3',null,'Alta de prueba 2.0'),
-    h('p',null,'Los cambios se guardan en Prueba Tirso.'),
-    !catalogo&&entrada('Acceso Coach',acceso,setAcceso,{type:'password',autoComplete:'off'}),
-    !catalogo&&h('button',{style:ft20Boton,disabled:ocupado||!acceso.trim(),onClick:()=>ejecutar('altaCatalogo')},'Abrir alta'),
-    catalogo&&h(React.Fragment,null,
-      entrada('Nombre ficticio',nombre,setNombre,{maxLength:50}),
-      h('label',null,'Modalidad',h('select',{style:ft20Campo,value:plan,disabled:ocupado,onChange:e=>setPlan(e.target.value)},
-        h('option',{value:'PRESENCIAL'},'Presencial'),h('option',{value:'ONLINE'},'Online'))),
-      h('label',null,'Ejercicio de sesión A',h('select',{style:ft20Campo,value:ejercicio,disabled:ocupado,onChange:e=>setEjercicio(e.target.value)},
-        catalogo.map(e=>h('option',{key:e.id,value:e.id},e.nombre)))),
-      entrada('Series',series,setSeries,{type:'number',min:1,max:8}),
-      entrada('Repeticiones',reps,setReps,{type:'number',min:1,max:40}),
-      h('p',null,'Dieta asignada: menú de ejemplo con opciones de 3 y 4 comidas.'),
-      h('button',{style:ft20Boton,disabled:ocupado||!ejercicio,onClick:()=>ejecutar('altaCrear')},'Crear ficha y asignar pautas'),
-      alta&&h('button',{style:ft20Boton,disabled:ocupado,onClick:()=>ejecutar('altaBaja')},'Desvincular a '+alta.nombre)),
-    h('p',{role:'status'},ocupado?'Procesando…':mensaje),
-    h('button',{disabled:ocupado,onClick:()=>setAbierto(false)},'Cerrar'));
-}
-
-function FT20Revision({coach=false}){
-  const [acceso,setAcceso]=useState(()=>sessionStorage.getItem('ft20_coach_acceso')||'');
-  const [nombre,setNombre]=useState(''),[resultado,setResultado]=useState(null);
-  const [error,setError]=useState(''),[ocupado,setOcupado]=useState(false);
-  const [vista,setVista]=useState('entreno');
-  async function revisar(e){
-    e.preventDefault();setOcupado(true);setResultado(null);setError('');
-    try{
-      const r=await ft20AltaLlamar(coach?'revisionTanda':'revisionFicha',{acceso:acceso.trim(),nombre:nombre.trim()});
-      sessionStorage.setItem('ft20_coach_acceso',acceso.trim());setResultado(r);
-    }catch(err){setError(err.message);}
-    finally{setOcupado(false);}
-  }
-  const panel={background:'#171a20',color:'#f4f6fa',colorScheme:'dark',border:'1px solid #717989',
-    borderRadius:12,padding:16,margin:'16px auto',maxWidth:560};
-  const campo={...ft20Campo,background:'#242935',color:'#f4f6fa',borderColor:'#929bad'};
-  return h('section',{style:panel},h('h2',null,coach?'Revisar tanda 2.0':'Vista previa de Piloto 2.0'),
-    h('p',{style:{color:'#cbd5e1'}},'Revisión de solo lectura del Sheet vigente.'),
-    h('form',{onSubmit:revisar},
-      h('label',null,'Acceso Coach',h('input',{type:'password',autoComplete:'off',style:campo,value:acceso,
-        disabled:ocupado,onChange:e=>{setAcceso(e.target.value);setResultado(null);}})),
-      !coach&&h('label',null,'Nombre en el Sheet',h('input',{style:campo,value:nombre,disabled:ocupado,
-        onChange:e=>{setNombre(e.target.value);setResultado(null);}})),
-      h('button',{style:ft20Boton,disabled:ocupado||!acceso.trim()||(!coach&&!nombre.trim())},ocupado?'Consultando…':'Revisar')),
-    error&&h('p',{role:'alert',style:{background:'#491f2a',color:'#ffe2e8',padding:10,borderRadius:6}},error),
-    coach&&resultado?.filas.map(r=>h('article',{key:r.nombre,style:{borderTop:'1px solid #717989',padding:'10px 0'}},
-      h('strong',null,r.nombre+' · '+r.estado),
-      h('div',null,[r.plan,r.semana!=null?'Semana '+r.semana:'',r.rutina,r.dieta].filter(Boolean).join(' · ')),
-      Boolean(r.seriesFaltantes)&&h('div',{style:{color:'#ffe0a3'}},r.seriesFaltantes+' ejercicios sin series estructuradas'))),
-    !coach&&resultado&&h(React.Fragment,null,
-      h('h3',null,resultado.nombre),h('p',null,resultado.semana?'Semana '+resultado.semana:'Semana pendiente de verificar'),
-      h('button',{style:ft20Boton,'aria-pressed':vista==='entreno',onClick:()=>setVista('entreno')},'Entreno'),
-      h('button',{style:ft20Boton,'aria-pressed':vista==='dieta',onClick:()=>setVista('dieta')},'Dieta'),
-      vista==='entreno'&&h(React.Fragment,null,h('p',null,resultado.rutina),
-        h('ul',null,resultado.entreno.map((x,i)=>h('li',{key:i},[
-          'Sesión '+x.sesion,x.ejercicio,x.series?x.series+' series':'Series pendientes',
-          x.min&&x.max?x.min+' a '+x.max+' repeticiones':''
-        ].filter(Boolean).join(' · '))))),
-      vista==='dieta'&&h(React.Fragment,null,h('p',null,resultado.dieta),
-        h('ul',null,resultado.opciones.map((x,i)=>h('li',{key:i},[
-          x.distribucion+' comidas',x.comida+' '+x.opcion,x.nombre,[x.cantidad,x.unidad,x.estado].filter(Boolean).join(' ')
-        ].join(' · ')))))));
-}
-
-ReactDOM.createRoot(document.getElementById('root')).render(h(FT20CoachOficial,null));
-function FT20DatosFichaCoach({asesoradoId,nombre,modo}){
-  const [datos,setDatos]=useState(null),[error,setError]=useState('');
-  useEffect(()=>{
-    let activo=true;
-    ft20AltaLlamar('coachFichaDatos20',{asesoradoId,nombre})
-      .then(r=>{if(activo)setDatos(r);}).catch(e=>{if(activo)setError(e.message);});
-    return()=>{activo=false;};
-  },[asesoradoId,nombre]);
-  if(!datos)return h('div',{style:card},error||'Consultando Sheet 2.0…');
-  if(modo==='ent')return h('section',{style:card},
-    h('h3',null,'Marcas por ejercicio'),
-    h('p',null,'Hasta cuatro exposiciones verificables por ejercicio. La técnica se evalúa con la corrección del video.'),
-    datos.marcas.length?datos.marcas.map(m=>h('div',{key:m.id,style:{borderTop:'1px solid #ddd',padding:'8px 0'}},
-      h('strong',null,m.sesion+' · '+m.nombre),
-      h('div',null,m.series.length?m.series.slice().reverse().map(s=>s.kg+' kg × '+s.reps).join(' → '):'Sin marcas verificadas')
-    )):h('p',null,datos.rutinaIncierta?'Hay más de una pauta candidata.':'Sin pauta vigente estructurada.'));
-  const fmt=n=>n.toLocaleString('es-AR',{maximumFractionDigits:1,minimumFractionDigits:1});
-  const fecha=d=>d.split('-').slice(1).reverse().join('/');
-  return h('div',null,['PESO','CINTURA'].map(tipo=>{
-    const {puntos,desde,ultimo}=datos.medidas[tipo];
-    const unidad=tipo==='PESO'?'kg':'cm';
-    const delta=desde&&ultimo?ultimo.valor-desde.valor:null;
-    return h('section',{key:tipo,style:card},
-      h('h3',null,tipo==='PESO'?'Peso':'Cintura'),
-      puntos.length>1?h(LineChart,{data:puntos.map(p=>p.valor),labels:puntos.map(p=>fecha(p.fecha)),color:tipo==='PESO'?G:B,h:105}):
-        h('p',null,puntos.length?'Un promedio semanal disponible.':'Sin mediciones en las últimas seis semanas.'),
-      ultimo&&h('p',null,'Último registro: '+fmt(ultimo.valor)+' '+unidad+' · '+fecha(ultimo.dia)),
-      delta!==null&&h('p',null,'Cambio desde el '+desde.dia.split('-').reverse().join('/')+': '+(delta>0?'+':'')+fmt(delta)+' '+unidad)
-    );
-  }));
-}
-
-function FT20ComparativaFotos({llamar,coach=false,inicio,notificar=false}){
-  const [datos,setDatos]=useState(null),[par,setPar]=useState([]),[imagenes,setImagenes]=useState({});
-  const [estado,setEstado]=useState(''),[ocupado,setOcupado]=useState(false),[enlace,setEnlace]=useState('');
-  const [cerrado,setCerrado]=useState(()=>localStorage.getItem('ft20_comparativa_aviso_'+inicio)||'');
-  const [mostrar,setMostrar]=useState(!notificar);
-  const archivo=useRef(null);
-  const cargo=useRef(null);
-  const fecha=d=>d?d.split('-').reverse().join('/'):'—';
-  async function cargar(){
-    const r=await llamar('comparativa20');
-    setDatos(r);setPar(r.fotos.slice(0,2).map(f=>f.id));
-  }
-  useEffect(()=>{cargar().catch(e=>setEstado(e.message));},[]);
-  useEffect(()=>{
-    let activo=true;
-    if(!mostrar)return;
-    const pendientes=[...new Set(par)].filter(id=>id&&!Object.prototype.hasOwnProperty.call(imagenes,id));
-    pendientes.forEach(id=>llamar('comparativaImagen20',{fotoId:id}).then(r=>{
-      if(activo)setImagenes(v=>({...v,[id]:r.imagen}));
-    }).catch(()=>{if(activo)setImagenes(v=>({...v,[id]:null}));}));
-    return()=>{activo=false;};
-  },[par,mostrar]);
-  async function invitar(){
-    setOcupado(true);setEstado('');
-    try{
-      const r=await llamar('comparativaInvitar20');
-      const url=new URL('https://asesoria-fuerza-t.vercel.app/');
-      url.hash=new URLSearchParams({comparativa:r.token,persona:r.id,nombre:r.nombre}).toString();
-      setEnlace(url.toString());
-    }catch(e){setEstado(e.message);}
-    finally{setOcupado(false);}
-  }
-  async function subir(file){
-    if(!file)return;
-    setOcupado(true);setEstado('');
-    try{
-      if(cargo.current?.file!==file){
-        if(file.size>25*1024*1024)throw Error('Elegí una foto de hasta 25 MB.');
-        const src=URL.createObjectURL(file);
-        try{
-          const img=new Image();img.src=src;await img.decode();
-          const canvas=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(img.width,img.height));
-          canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
-          const ctx=canvas.getContext('2d');
-          ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
-          let foto='';
-          for(const calidad of [.82,.70,.56,.40]){
-            foto=canvas.toDataURL('image/jpeg',calidad).split(',')[1]||'';
-            if(foto.length<=600000)break;
-          }
-          if(!foto||foto.length>600000)throw Error('La foto sigue siendo demasiado pesada.');
-          cargo.current={file,foto,cargaId:crypto.randomUUID()};
-        }finally{URL.revokeObjectURL(src);}
-      }
-      await llamar('comparativaGuardar20',{foto:cargo.current.foto,cargaId:cargo.current.cargaId});
-      await cargar();
-      cargo.current=null;
-      if(archivo.current)archivo.current.value='';
-      setEstado('Foto guardada.');
-    }catch(e){setEstado(e.message);}
-    finally{setOcupado(false);}
-  }
-  function lado(id,idx){
-    const f=datos?.fotos.find(x=>x.id===id);
-    const select=h('select',{value:id,style:{width:'100%',padding:6},onChange:e=>{
-      setPar(prev=>{
-        const nuevo=[...prev], otro=nuevo.indexOf(e.target.value);
-        if(otro!==-1&&otro!==idx)nuevo[otro]=nuevo[idx];
-        nuevo[idx]=e.target.value;return nuevo;
-      });
-    }},datos.fotos.map(x=>h('option',{key:x.id,value:x.id},fecha(x.dia))));
-    const medida=(m,u)=>m?m.valor+' '+u+' · '+m.n+(m.n===1?' dato':' datos'):'—';
-    return h('div',{key:idx,style:{minWidth:0}},
-      select,
-      imagenes[id]?h('img',{src:imagenes[id],alt:'Foto del '+fecha(f.dia),style:{width:'100%',height:'auto',display:'block',margin:'6px 0'}}):
-        h('p',null,imagenes[id]===null?'Imagen no disponible':'Cargando imagen…'),
-      h('small',null,fecha(f.desde)+' al '+fecha(f.hasta)),
-      h('div',null,'Peso: '+medida(f.peso,'kg')),
-      h('div',null,'Cintura: '+medida(f.cintura,'cm')),
-      h('div',null,'RFM: '+(f.rfm==null?'—':f.rfm+'%')),
-      Object.entries({NUTRICION:'Comidas',ENTRENAMIENTO:'Entreno',HABITOS:'Hábitos'}).map(([k,l])=>
-        h('div',{key:k},l+': '+(f.cumplimiento?.[k]==null?'—':f.cumplimiento[k]+'%')))
-    );
-  }
-  const ultima=datos?.fotos[0]?.dia||'primera';
-  const dias=datos&&ultima!=='primera'?(Date.parse(datos.hoy)-Date.parse(ultima))/86400000:0;
-  const aviso=notificar&&datos&&dias>=14&&cerrado!==ultima&&!mostrar;
-  const boton={border:0,borderRadius:8,padding:'7px 10px',background:'#a33a16',color:'#fff',cursor:'pointer',margin:'4px 4px 4px 0'};
-  return h('section',{style:{padding:'8px',margin:'8px 0'}},
-    notificar&&h('button',{style:boton,onClick:()=>setMostrar(v=>!v)},mostrar?'Cerrar comparativa':'Comparativa'),
-    aviso&&h('aside',{role:'status',style:{position:'fixed',bottom:85,left:'50%',transform:'translateX(-50%)',
-      zIndex:40,width:'min(400px,90vw)',padding:12,borderRadius:10,background:'#27232a',color:'#fff',boxShadow:'0 3px 16px #0007'}},
-      h('div',null,'Ya pasaron dos semanas desde tu última foto. Podés cargar una nueva para comparar.'),
-      h('button',{style:boton,onClick:()=>setMostrar(true)},'Cargar foto'),
-      h('button',{style:boton,onClick:()=>{localStorage.setItem('ft20_comparativa_aviso_'+inicio,ultima);setCerrado(ultima);}},'Cerrar aviso')),
-    mostrar&&h('div',{style:notificar?{position:'fixed',inset:0,margin:'auto',maxWidth:'500px',maxHeight:'88vh',overflow:'auto',zIndex:41,
-      padding:'16px',background:'#19191d',color:'#f5f5f5',border:'1px solid #555',borderRadius:12}:{}},
-      h('h3',null,'Comparativa'),
-      notificar&&h('button',{style:boton,onClick:()=>setMostrar(false)},'Volver'),
-      h('p',null,'Foto opcional. Repetí luz, distancia y postura. Se toma como fecha el día en que la subís.'),
-      (datos||!coach)&&h('input',{ref:archivo,type:'file',accept:'image/*',disabled:ocupado,onChange:e=>subir(e.target.files[0])}),
-      coach&&h('div',null,enlace
-        ?h('button',{style:boton,onClick:()=>navigator.clipboard.writeText(enlace).then(()=>setEstado('Enlace copiado.')).catch(()=>setEstado(enlace))},'Copiar enlace privado')
-        :h('button',{style:boton,disabled:ocupado,onClick:invitar},'Generar enlace privado para esta ficha')),
-      datos&&h('div',{style:{display:'grid',gridTemplateColumns:par.length>1?'repeat(2,minmax(0,1fr))':'minmax(0,1fr)',gap:10,marginTop:10}},
-        par.filter(Boolean).map(lado)),
-      datos&&par.length===0&&h('p',null,'Todavía no hay fotos cargadas.'),
-      h('p',{role:'status'},ocupado?'Guardando…':estado))
-  );
-}
-
-function FT20AnalisisCoach(){
-  const [vista,setVista]=useState(null),[filtro,setFiltro]=useState('TODOS');
-  const [abierta,setAbierta]=useState(''),[decisiones,setDecisiones]=useState([]);
-  const [mensaje,setMensaje]=useState(''),[ocupado,setOcupado]=useState(false);
-  const [mostrarCierre,setMostrarCierre]=useState(false);
-  const estados={RECIBIDO:'Reporte recibido',SIN_REPORTE:'Sin reporte',FUERA:'Fuera de plazo'};
-  const areas={NUTRICION:'Nutrición',ENTRENAMIENTO:'Entrenamiento',HABITOS:'Hábitos',VIDEO:'Video'};
-  const conclusiones={MANTENER:'Mantener',PEDIR_DATO:'Pedir dato',TRABAJAR_EJECUCION:'Trabajar ejecución',AJUSTAR:'Ajustar'};
-  const fecha=d=>d.split('-').reverse().join('/');
-  const whats=(ficha,texto)=>{
-    const numero=ficha.whatsapp.replace(/\D/g,'');
-    return numero.length>=10?h('a',{href:'https://wa.me/'+numero+'?text='+encodeURIComponent(texto),
-      target:'_blank',rel:'noopener noreferrer',style:{...ft20Boton,display:'inline-block'}},'Abrir WhatsApp')
-      :h('small',null,'Falta cargar un WhatsApp con código de país.');
-  };
-  const recordatorio=ficha=>{
-    const saludo='Hola, '+ficha.nombre+'. ';
-    if(!ficha.vencido)return saludo+'Todavía no recibí tu reporte. Si lo completás antes del sábado a las 23:59, puedo incluirlo en la revisión de esta semana.';
-    if(ficha.plan==='PRESENCIAL')return saludo+'Cerró la revisión semanal y tu reporte no llegó a tiempo. Esta semana repetí la pauta. Como acordamos al iniciar, tu turno de seguimiento queda en pausa. Retomamos con el próximo reporte.';
-    return saludo+'Cerró la revisión semanal y quedó pendiente tu reporte o video. Repetí la pauta esta semana y retomamos los ajustes con el próximo reporte completo y su video.';
-  };
-  async function cargar(inicio){
-    setOcupado(true);setMensaje('');
-    try{
-      const resultado=await ft20AltaLlamar('coachSemana20',{inicio});
-      setVista(resultado);setAbierta('');setDecisiones([]);
-    }catch(e){setMensaje(e.message);}
-    finally{setOcupado(false);}
-  }
-  useEffect(()=>{cargar();},[]);
-  async function publicar(ficha){
-    setOcupado(true);setMensaje('');
-    try{
-      const resultado=await ft20AltaLlamar('coachPublicarDevolucion20',{
-        inicio:vista.inicio,reporteId:ficha.reporteId,decisiones
-      });
-      setVista(prev=>({...prev,filas:prev.filas.map(f=>f.id===ficha.id?{...f,devolucion:resultado.devolucion}:f)}));
-      setMensaje('Devolución guardada en Sheet 2.0. Podés abrir WhatsApp desde esta ficha.');
-    }catch(e){setMensaje(e.message);}
-    finally{setOcupado(false);}
-  }
-  async function cerrarSemana(){
-    if(!window.confirm('¿Confirmás el cierre del domingo para esta semana?'))return;
-    setOcupado(true);setMensaje('');
-    try{
-      const r=await ft20AltaLlamar('coachCerrarSemana20',{inicio:vista.inicio});
-      const actual=await ft20AltaLlamar('coachSemana20',{inicio:vista.inicio});
-      setVista(actual);setMostrarCierre(true);
-      setMensaje('Seguimientos cerrados: '+r.cerradas+'.');
-    }catch(e){setMensaje(e.message);}
-    finally{setOcupado(false);}
-  }
-  function actualizar(i,k,v){setDecisiones(prev=>prev.map((d,n)=>i===n?{...d,[k]:v}:d));}
-  const nueva=area=>({area,conclusion:'MANTENER',accion:'',motivo:'',barrera:''});
-  function detalle(ficha){
-    if(ficha.estado==='SIN_REPORTE')return whats(ficha,recordatorio(ficha));
-    const completo=Number(ficha.esperados)>0&&Number(ficha.esperados)===Number(ficha.respondidos);
-    const med=ficha.resumen?.mediciones||{};
-    const areaRows=Object.entries(areas).filter(([key])=>key!=='VIDEO'||ficha.plan==='ONLINE');
-    return h('div',null,
-      h('p',null,ficha.enviado?'Enviado '+new Date(ficha.enviado).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'Fecha de envío sin confirmar'),
-      h('p',null,ficha.esperados?'Campos respondidos: '+ficha.respondidos+'/'+ficha.esperados:'Completitud sin verificar'),
-      h('p',null,'Peso '+(med.peso??ficha.resumen?.Peso??'—')+' kg · Cintura '+(med.cintura??ficha.resumen?.Cintura??'—')+' cm'),
-      areaRows.map(([key,l])=>{
-        const r=ficha.resumen?.areas?.[key]||{};
-        return h('div',{key,style:{padding:'5px 0'}},h('strong',null,l+' · '),
-          key==='VIDEO'?ficha.videos.recibidos+' recibido(s), '+ficha.videos.declarados+' declarado(s)'+({NO_GRABE:' · No grabó',NO_ENTRENE:' · No entrenó',NO_PUDE_ENVIAR:' · No pudo enviarlo'}[ficha.resumen?.videoEstado]||''):
-          'Cumplimiento '+(r.cumplimientoPct==null?'—':r.cumplimientoPct+'%')+' · Información analizable '+(r.analizablePct==null?'—':r.analizablePct+'%'),
-          r.tendencia&&h('div',null,'Tendencia: '+r.tendencia));
-      }),
-      ficha.devolucion?.PublicadaEn?h('div',{style:{paddingTop:12}},
-        h('p',{style:{whiteSpace:'pre-wrap'}},ficha.devolucion.TextoApp),
-        whats(ficha,ficha.devolucion.TextoWhatsApp)
-      ):ficha.enPlazo&&completo&&(ficha.plan!=='ONLINE'||ficha.videoRequisito)?
-        h('div',{style:{paddingTop:12}},
-          h('p',null,'Si faltan datos, pedilos. Si la adherencia fue baja, confirmá si faltó ejecución o si la pauta resultó inviable. Revisá la tendencia antes de ajustar.'),
-          areaRows.map(([key,l])=>{
-            const i=decisiones.findIndex(d=>d.area===key);
-            if(i<0)return h('button',{key,style:ft20Boton,type:'button',onClick:()=>setDecisiones(prev=>[...prev,nueva(key)])},'+ '+l);
-            const d=decisiones[i];
-            return h('fieldset',{key,style:{border:'1px solid #a4b9ae',margin:'10px 0'}},
-              h('legend',null,l),
-              h('select',{style:ft20Campo,value:d.conclusion,onChange:e=>actualizar(i,'conclusion',e.target.value)},
-                Object.entries(conclusiones).map(([key,label])=>h('option',{key,value:key},label))),
-              d.conclusion==='AJUSTAR'&&h('label',null,'Barrera o criterio confirmado',h('input',{style:ft20Campo,value:d.barrera,maxLength:300,onChange:e=>actualizar(i,'barrera',e.target.value)})),
-              h('label',null,'Acción para la próxima semana',h('input',{style:ft20Campo,value:d.accion,maxLength:1000,onChange:e=>actualizar(i,'accion',e.target.value)})),
-              h('label',null,'Motivo para el asesorado',h('input',{style:ft20Campo,value:d.motivo,maxLength:1000,onChange:e=>actualizar(i,'motivo',e.target.value)})),
-              h('button',{type:'button',onClick:()=>setDecisiones(prev=>prev.filter(x=>x.area!==key))},'Quitar decisión'));
-          }),
-          h('div',null,h('button',{style:ft20Boton,disabled:ocupado||!decisiones.length,onClick:()=>publicar(ficha)},'Guardar decisión y devolución'))
-        ):h('p',null,ficha.legado?'Reporte histórico · plazo sin verificar.':ficha.estado==='FUERA'?'Reporte histórico recibido fuera de plazo.':'Falta confirmar la completitud o el requisito de video.')
-    );
-  }
-  function resumenCierre(){
-    const filas=vista.filas.filter(f=>f.cierre);
-    const locales=filas.filter(f=>f.plan==='PRESENCIAL');
-    const online=filas.filter(f=>f.plan==='ONLINE');
-    const turnos=locales.flatMap(f=>(f.agendaCongelada?.turnos||[]).map(t=>({...t,nombre:f.nombre,
-      espera:!!f.agendaCongelada.enEspera})));
-    const dias={lunes:1,martes:2,miercoles:3,jueves:4,viernes:5};
-    const orden=d=>Number(d)||dias[String(d).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()]||99;
-    turnos.sort((a,b)=>orden(a.dia)-orden(b.dia)||String(a.hora).localeCompare(String(b.hora)));
-    return h('section',{style:{border:'1px solid #adbcb4',padding:8,borderRadius:8,margin:'8px 0'}},
-      h('h3',null,'Cierre del domingo'),
-      turnos.length?h('ul',null,turnos.map((t,i)=>h('li',{key:i,style:{textDecoration:t.espera?'line-through':'none'}},
-        String(t.dia)+' '+t.hora+' · '+t.nombre))):h('p',null,'Sin turnos presenciales cargados para este cierre.'),
-      [true,false].map(si=>h('div',{key:String(si)},h('strong',null,si?'Video sí':'Video no confirmado'),
-        h('ul',null,online.filter(f=>(Number(f.videosCongelados?.recibidos)>0)===si)
-          .map(f=>h('li',{key:f.id},f.nombre+' · '+(f.videosCongelados?.recibidos||0)+' recibido(s)'+
-            (f.videosCongelados?.declarados?' · '+f.videosCongelados.declarados+' declarado(s)':''))))))
-    );
-  }
-  return h('section',{style:ft20Panel},
-    h('h2',null,'Análisis semanal'),
-    !vista&&h('button',{type:'button',style:ft20Boton,disabled:ocupado,onClick:()=>cargar()},
-      ocupado?'Cargando…':'Reintentar'),
-    vista&&h('div',null,
-      h('label',null,'Semana revisada',h('select',{style:ft20Campo,value:vista.inicio,disabled:ocupado,onChange:e=>cargar(e.target.value)},
-        vista.semanas.map(w=>h('option',{key:w.inicio,value:w.inicio},fecha(w.inicio)+' – '+fecha(w.fin))))),
-      h('button',{style:ft20Boton,disabled:ocupado,onClick:()=>cargar(vista.inicio)},'Actualizar'),
-      vista.puedeCerrar&&h('button',{style:ft20Boton,disabled:ocupado,onClick:cerrarSemana},'Cerrar domingo'),
-      vista.filas.some(f=>f.cierre)&&h('button',{style:ft20Boton,onClick:()=>setMostrarCierre(v=>!v)},mostrarCierre?'Ocultar cierre':'Ver cierre'),
-      mostrarCierre&&vista.filas.some(f=>f.cierre)&&resumenCierre(),
-      h('label',null,'Estado',h('select',{style:ft20Campo,value:filtro,onChange:e=>{setFiltro(e.target.value);setAbierta('');setDecisiones([]);}},
-        h('option',{value:'TODOS'},'Todos'),Object.entries(estados).map(([k,l])=>h('option',{key:k,value:k},l)))),
-      vista.filas.filter(f=>filtro==='TODOS'||f.estado===filtro).map(ficha=>h('article',{key:ficha.id,style:{borderTop:'1px solid #cbd5d1',padding:'12px 0'}},
-        h('button',{type:'button',onClick:()=>{setAbierta(abierta===ficha.id?'':ficha.id);setDecisiones([]);},
-          'aria-expanded':abierta===ficha.id,style:{...ft20Boton,background:'#27352f'}},ficha.nombre+' · '+estados[ficha.estado]),
-        abierta===ficha.id&&detalle(ficha)
-      )),
-      !vista.filas.some(f=>filtro==='TODOS'||f.estado===filtro)&&h('p',null,'Sin fichas con este estado.')
-    ),
-    h('p',{role:'status'},ocupado?'Conectando con Sheet 2.0…':mensaje)
-  );
-}
-
-function FT20CoachOficial(){
-  const [tab,setTab]=useState('personas');
-  const [padron,setPadron]=useState(null),[persona,setPersona]=useState(null);
-  const [estado,setEstado]=useState(''),[ocupado,setOcupado]=useState(false);
-  const [alta,setAlta]=useState(false),[bienvenida,setBienvenida]=useState('');
-  const [datos,setDatos]=useState(null),[espejo,setEspejo]=useState(null),[videos,setVideos]=useState(null);
-  const [buscar,setBuscar]=useState('');
-  const [sub,setSub]=useState('rutina');
-  const publicaciones=useRef({});
-  const tipos=['BASICA','ONLINE','PRESENCIAL'];
-  const musculos=['Pecho','Espalda','Hombro','Bíceps','Tríceps','Cuádriceps','Femorales','Glúteos','Gemelos','Abdominales'];
-  const modos=['base','fuerza','intensidad','volumen','hibrido'];
-  const formData=e=>{e.preventDefault();return Object.fromEntries(new FormData(e.currentTarget));};
-  const campo=(name,label,extra={})=>h('label',null,label,h('input',{name,style:ft20Campo,...extra}));
-  const select=(label,name,arr,value)=>h('label',null,label,h('select',{name,defaultValue:value,style:ft20Campo},
-    arr.map(a=>h('option',{key:a,value:a},a))));
-  const btn=(label,onClick,disabled=ocupado)=>h('button',{type:'button',onClick,disabled,style:ft20Boton},label);
-  const submit=label=>h('button',{type:'submit',disabled:ocupado,style:ft20Boton},label);
-  const llamar=ft20AltaLlamar;
-  async function hacer(fn) {
-    setOcupado(true);setEstado('');
-    try {await fn();} catch(e){setEstado(e.message);} finally {setOcupado(false);}
-  }
-  async function clientes(){
-    const r=await llamar('oficialPadron20');setPadron(r.personas);
-  }
-  useEffect(()=>{hacer(clientes);},[]);
-  function abrirTab(destino) {
-    setTab(destino);setEstado('');
-    if(destino==='espejo')hacer(async()=>setEspejo(await llamar('oficialEspejo20')));
-    if(destino==='video')hacer(async()=>setVideos(await llamar('oficialVideos20')));
-  }
-  async function abrirPersona(p){
-    setPersona(p);setDatos(null);setSub('rutina');setBienvenida('');
-    if(p.plan==='BASICA')return;
-    const r=await llamar('oficialCatalogo20',{asesoradoId:p.id});
-    setDatos(r);
-  }
-  async function crear(e){
-    const f=formData(e);
-    await hacer(async()=>{
-      const p=await llamar('oficialAlta20',f);
-      const basica=p.plan==='BASICA';
-      const app=basica?'https://entreno-basico.vercel.app/':'https://asesoria-fuerza-t.vercel.app/';
-      setBienvenida(basica?'Hola '+p.nombre+'. Ya está disponible tu app Básica: '+app:
-        'Hola '+p.nombre+'. Ya está lista tu ficha de asesoría: '+app+
-        '. Abrí el enlace y entrá con tu nombre. Para completar lo que falte en la semana 1, pasame por WhatsApp tu edad, altura y el promedio de peso y cintura que hayas registrado.');
-      await clientes();
-    });
-  }
-  function identificador(tipo,payload) {
-    const clave=JSON.stringify(payload);
-    if (publicaciones.current[tipo]?.clave!==clave) publicaciones.current[tipo]={clave,id:crypto.randomUUID()};
-    return publicaciones.current[tipo].id;
-  }
-  function bienvenidaUI(){
-    return bienvenida&&h('div',null,h('pre',{style:{whiteSpace:'pre-wrap',fontFamily:'inherit'}},bienvenida),
-      btn('Copiar mensaje',()=>navigator.clipboard.writeText(bienvenida).then(()=>setEstado('Copiado.')).catch(()=>setEstado('Seleccioná y copiá el mensaje.'))));
-  }
-  function altaUI(){
-    return h('form',{style:ft20Panel,onSubmit:crear},
-      h('h2',null,'Alta oficial'),
-      campo('nombre','Nombre',{required:true,maxLength:100}),
-      select('Modalidad','plan',tipos,'ONLINE'),
-      campo('fechaPago','Fecha de pago',{type:'date'}),
-      campo('cuota','Cuota si está acordada',{type:'number',min:0,step:'.01'}),
-      campo('whatsapp','WhatsApp con código de país',{type:'tel'}),
-      select('Sexo para RFM, si se conoce','sexo',['','FEMENINO','MASCULINO'],''),
-      campo('objetivo','Objetivo'),
-      submit('Crear ficha'),bienvenidaUI(),btn('Volver',()=>{setAlta(false);setBienvenida('');}));
-  }
-  function verPersona(){
-    const p=persona;
-    return h('div',{style:ft20Panel},
-      btn('Volver al padrón',()=>{setPersona(null);setBienvenida('');}),h('h2',null,p.nombre),
-      h('p',null,p.plan+' · '+p.estado+' · Semana 1: '+(p.semana1||'—')),
-      p.ultimo&&h('p',null,'Último reporte · '+p.ultimo.fecha+' · '+(p.ultimo.peso??'—')+' kg · '+(p.ultimo.cintura??'—')+' cm'),
-      bienvenidaUI(),
-      datos&&h('div',null,
-        [['resumen','Resumen'],['rutina','✎ Rutina'],['dieta','Dieta'],['datos','Datos iniciales']].map(([k,l])=>h('button',{
-          key:k,type:'button',style:{...ft20Boton,background:sub===k?'#126342':'#41524b'},onClick:()=>setSub(k)},l)),
-        sub==='resumen'&&h(FT20DatosFichaCoach,{key:p.id+'-resumen',asesoradoId:p.id,nombre:p.nombre,modo:'med'}),
-        sub==='rutina'&&h(FT20DatosFichaCoach,{key:p.id+'-marcas',asesoradoId:p.id,nombre:p.nombre,modo:'ent'}),
-        sub==='rutina'&&h(FT20EditorRutina,{key:p.id,datos,persona:p,llamar,identificador,musculos,modos}),
-        sub==='dieta'&&h(FT20EditorDieta,{key:p.id,datos,persona:p,llamar,identificador}),
-        sub==='datos'&&h('form',{onSubmit:e=>{
-          const f=formData(e);hacer(async()=>{await llamar('oficialDatos20',{asesoradoId:p.id,...f});
-            setDatos(await llamar('oficialCatalogo20',{asesoradoId:p.id}));
-            setEstado('Datos guardados.');});
-        }},
-        campo('edad','Edad',{type:'number',min:1,max:120}),
-        campo('altura','Altura (cm)',{type:'number',min:50,max:250}),
-        campo('peso','Peso (kg)',{type:'number',step:'.1'}),
-        campo('cintura','Cintura (cm)',{type:'number',step:'.1'}),
-        campo('fecha','Fecha de medición',{type:'date'}),campo('whatsapp','WhatsApp',{type:'tel'}),submit('Guardar datos'))));
-
-  }
-  function verEspejo(){
-    return h('section',{style:ft20Panel},h('h2',null,'En curso'),
-      btn('Actualizar',()=>abrirTab('espejo')),
-      espejo&&h('p',null,'Semana del '+espejo.lunes+' · Registros recibidos sin esperar el reporte.'),
-      espejo?.filas.map(f=>h('div',{key:f.id,style:{borderTop:'1px solid #ccd5cf',padding:8}},
-        h('strong',null,f.nombre),f.error?h('p',null,f.error):h('div',null,
-          h('div',null,'Comidas registradas al corte: '+f.respondidas+'/'+f.esperadas+' · Cumplidas: '+f.comidasCumplidas),
-          h('div',null,'Series: '+f.seriesHechas+'/'+f.series+' · Sueño registrado: '+f.sueno+' día(s)'),
-          h('div',null,'Peso: '+(f.peso??'—')+' kg · Cintura: '+(f.cintura??'—')+' cm'),
-          h('small',null,f.ultima?'Último dato recibido: '+new Date(f.ultima).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'Sin sincronización de esta semana')
-        ))));
-  }
-  function verVideos(){
-    async function video(accion,extra){
-      await llamar(accion,extra);setVideos(await llamar('oficialVideos20'));setEstado('Guardado.');
-    }
-    return h('section',{style:ft20Panel},h('h2',null,'Videos y correcciones'),btn('Actualizar',()=>abrirTab('video')),
-      videos?.filas.map(v=>h('article',{key:v.id,style:{borderTop:'1px solid #ccd5cf',padding:'10px 0'}},
-        h('strong',null,(v.nombre||'—')+' · '+v.ejercicio),
-        h('div',null,v.fecha+' · '+(v.canal||'—')+' · '+(v.estado||'—')),
-        /^https:\/\//.test(v.referencia||'')&&h('a',{href:v.referencia,target:'_blank',rel:'noopener noreferrer'},'Abrir video'),
-        v.canal==='WHATSAPP'&&!v.confirmada&&btn('Confirmar recepción',()=>hacer(()=>video('oficialVideoRecibir20',{videoId:v.id}))),
-        h('form',{onSubmit:e=>{const f=formData(e);hacer(()=>video('oficialVideoCorregir20',{videoId:v.id,texto:f.texto}));}},
-          h('textarea',{name:'texto',key:v.publicada||'nuevo',defaultValue:v.texto,maxLength:1500,required:true,style:ft20Campo,'aria-label':'Corrección'}),
-          submit('Publicar corrección')))));
-  }
-  return h('main',{style:{maxWidth:620,margin:'0 auto',paddingBottom:30}},
-    h('header',{style:{...ft20Panel,marginBottom:0}},h('h1',null,'Fuerza T · Coach'),
-      padron&&[['personas','Asesorados'],['espejo','En curso'],['analisis','Análisis'],['video','Videos']].map(([k,l])=>
-        h('button',{key:k,type:'button',onClick:()=>abrirTab(k),disabled:ocupado,style:{...ft20Boton,background:tab===k?'#126342':'#41524b'}},l))),
-    estado&&h('div',{style:ft20Panel,role:'status'},estado),
-    !padron?h('section',{style:ft20Panel},ocupado?'Cargando asesorados…':btn('Reintentar',()=>hacer(clientes))):tab==='espejo'?verEspejo():tab==='analisis'?h(FT20AnalisisCoach,null):tab==='video'?verVideos():
-      alta?altaUI():persona?verPersona():h('section',{style:ft20Panel},
-        btn('Nueva alta',()=>{setAlta(true);setBienvenida('');}),btn('Actualizar',()=>hacer(clientes)),
-        h('input',{style:ft20Campo,value:buscar,onChange:e=>setBuscar(e.target.value),placeholder:'Buscar por nombre'}),
-        padron.filter(p=>String(p.nombre).toLowerCase().includes(buscar.trim().toLowerCase())).map(p=>
-          h('div',{key:p.id},
-            p.plan!=='BASICA'&&h('span',{title:p.semaforo,style:{color:({VERDE:'#126342',NARANJA:'#a65a13',ROJO:'#a72422'})[p.semaforo]||'#666',fontWeight:900}},'● '),
-            btn(p.nombre+' · '+p.plan+' · '+p.estado,()=>hacer(()=>abrirPersona(p)))))));
-}
-function FT20EditorRutina({datos,persona,llamar,identificador,musculos,modos}){
-  const inicial=datos.rutina?.detalle||[];
-  const [filas,setFilas]=useState(()=>inicial.map(d=>({...d,series:d.seriesIniciales||d.series||1,min:d.min||1,max:d.max||d.min||1,
-    anterior:d.id,prioridad:['PRIORITARIO','NORMAL','MANTENIMIENTO'].includes(d.prioridad)?d.prioridad:'NORMAL',
-    musculo:musculos.includes(d.musculo)?d.musculo:'',tipo:d.tipo||'SOLO',grupo:d.grupo||''})));
-  const [bloque,setBloque]=useState(()=>datos.rutina?.cfg.Bloque||'base');
-  const [desde,setDesde]=useState('');
-  const semanaDesde=d=>{
-    const a=Date.parse(persona.semana1),b=Date.parse(d);
-    return Number.isFinite(a)&&Number.isFinite(b)?Math.max(1,1+Math.floor((b-a)/604800000)):null;
-  };
-  const alCambiarFecha=d=>{
-    setDesde(d);
-    const numero=semanaDesde(d);
-    if(numero&&bloque!==datos.rutina?.cfg.Bloque)setInicio(numero);
-  };
-  const alCambiarBloque=b=>{
-    setBloque(b);
-    setInicio(b===datos.rutina?.cfg.Bloque?datos.rutina.cfg.BloqueInicio||1:semanaDesde(desde)||inicio);
-  };
-  const [inicio,setInicio]=useState(()=>datos.rutina?.cfg.BloqueInicio||1);
-  const [estado,setEstado]=useState(''),[ocupado,setOcupado]=useState(false);
-  const cambiar=(i,c)=>setFilas(prev=>prev.map((r,j)=>i===j?{...r,...c}:r));
-  const op=(value,label=value)=>h('option',{key:value,value},label);
-  const control=(valor,onChange,opciones,label)=>h('select',{value:valor,onChange:e=>onChange(e.target.value),style:ft20Campo,'aria-label':label},opciones);
-  const num=(valor,onChange,label)=>h('input',{value:valor,onChange:e=>onChange(e.target.value),type:'number',min:1,style:{...ft20Campo,width:'32%',display:'inline-block'},'aria-label':label,placeholder:label});
-  async function publicar(){
-    setOcupado(true);setEstado('');
-    try{
-      const d={asesoradoId:persona.id,bloque,desde,inicio,detalle:filas};
-      const r=await llamar('oficialRutina20',{...d,operacionId:identificador('rutina',d)});
-      setEstado(r.id?'Rutina publicada. Visible desde el '+desde.split('-').reverse().join('/')+'.':'Revisá el estado de la publicación.');
-    }catch(e){setEstado(e.message);}finally{setOcupado(false);}
-  }
-  return h('section',null,h('h3',null,'Editor de rutina'),
-    control(bloque,alCambiarBloque,modos.map(a=>op(a,a.charAt(0).toUpperCase()+a.slice(1))),'Bloque'),
-    h('label',null,'Lunes de vigencia',h('input',{type:'date',style:ft20Campo,value:desde,onChange:e=>alCambiarFecha(e.target.value)})),
-    h('label',null,'Semana de inicio del bloque ',num(inicio,setInicio,'Semana')),
-    filas.map((d,i)=>h('fieldset',{key:i,style:{border:'1px solid #b4c0b8',margin:'8px 0'}},
-      h('legend',null,'Ejercicio '+(i+1)),
-      control(d.sesion,v=>cambiar(i,{sesion:v}),'ABCDE'.split('').map(a=>op(a)),'Sesión'),
-      control(d.ejercicio,v=>{const e=datos.ejercicios.find(x=>x.id===v);cambiar(i,{ejercicio:v,min:e?.min||d.min,max:e?.max||d.max,musculo:musculos.includes(e?.musculo)?e.musculo:d.musculo});},
-        [op('','Elegí un ejercicio'),...datos.ejercicios.map(x=>op(x.id,x.nombre))],'Ejercicio'),
-      control(d.musculo,v=>cambiar(i,{musculo:v}),[op('','Elegí músculo'),...musculos.map(a=>op(a))],'Músculo'),
-      control(d.prioridad,v=>cambiar(i,{prioridad:v}),['PRIORITARIO','NORMAL','MANTENIMIENTO'].map(a=>op(a)),'Prioridad'),
-      bloque==='hibrido'&&control(d.modo,v=>cambiar(i,{modo:v}),modos.slice(0,-1).map(a=>op(a)),'Protocolo'),
-      control(d.tipo,v=>cambiar(i,{tipo:v}),['SOLO','BISERIE','TRISERIE','COMPLEX'].map(a=>op(a)),'Tipo de grupo'),
-      d.tipo!=='SOLO'&&h('input',{style:ft20Campo,value:d.grupo,onChange:e=>cambiar(i,{grupo:e.target.value}),placeholder:'Nombre común del grupo'}),
-      num(d.series,v=>cambiar(i,{series:v}),'Series'),num(d.min,v=>cambiar(i,{min:v}),'Reps mín.'),num(d.max,v=>cambiar(i,{max:v}),'Reps máx.'),
-      h('button',{type:'button',onClick:()=>setFilas(prev=>prev.filter((_,j)=>j!==i))},'Quitar'))),
-    h('button',{type:'button',style:ft20Boton,onClick:()=>setFilas(prev=>[...prev,{
-      sesion:'A',ejercicio:'',musculo:'',prioridad:'NORMAL',modo:'base',tipo:'SOLO',grupo:'',series:3,min:6,max:10}])},'Agregar ejercicio'),
-    h('button',{type:'button',style:ft20Boton,onClick:publicar,disabled:ocupado||!filas.length||!desde},'Publicar rutina'),
-    h('p',{role:'status'},estado));
-}
-function FT20EditorDieta({datos,persona,llamar,identificador}){
-  const dist=[3,4];
-  const [habilitadas,setHabilitadas]=useState(()=>dist.filter(n=>datos.opciones.some(x=>Number(x.Distribucion)===n)).length?
-    dist.filter(n=>datos.opciones.some(x=>Number(x.Distribucion)===n)):[3,4]);
-  const claves=dist.flatMap(n=>(n===4?['Desayuno','Almuerzo','Merienda','Cena']:['Desayuno','Almuerzo','Cena'])
-    .flatMap(comida=>['A','B'].map(opcion=>({n,comida,opcion,key:n+comida+opcion}))));
-  const [menus,setMenus]=useState(()=>Object.fromEntries(claves.map(c=>[c.key,datos.opciones.filter(o=>
-    Number(o.Distribucion)===c.n&&o.Comida===c.comida&&o.Opcion===c.opcion).map(o=>String(o.AlimentoID))])));
-  const cfg=(()=>{try{return JSON.parse(datos.dieta?.ConfiguracionJSON||'{}');}catch(e){return {};}})();
-  const [objetivo,setObjetivo]=useState(()=>cfg.objetivos?.length===4?cfg.objetivos:['','','','']);
-  const [fase,setFase]=useState(()=>cfg.fase||'');
-  const [vista,setVista]=useState(null),[estado,setEstado]=useState(''),[ocupado,setOcupado]=useState(false);
-  const [pendiente,setPendiente]=useState(()=>datos.versiones.find(v=>v.area==='NUTRICION'&&v.estado==='PENDIENTE_PUBLICACION_Y_CONFIRMACION')?.id||'');
-  async function retirar(){
-    if(!window.confirm('¿Retirar la propuesta pendiente? La pauta vigente seguirá disponible.'))return;
-    setOcupado(true);setEstado('');
-    try {await llamar('oficialDietaRetirar20',{asesoradoId:persona.id,version:pendiente});setPendiente('');setEstado('Propuesta retirada.');}
-    catch(e){setEstado(e.message);}finally{setOcupado(false);}
-  }
-  const payload={asesoradoId:persona.id,objetivo,fase,menus:claves.filter(c=>habilitadas.includes(c.n)).map(({key,...c})=>({...c,alimentos:menus[key]||[]}))};
-  async function procesar(publicar){
-    setOcupado(true);setEstado('');
-    try{
-      const r=await llamar('oficialDieta20',{...payload,publicar,...(publicar?{operacionId:identificador('dieta',payload)}:{})});
-      setVista(r);if(publicar)setPendiente(r.id);setEstado(publicar?'Propuesta publicada. Falta que el asesorado la confirme.':'Combinaciones válidas: '+r.control.filter(x=>x.ok).length+'/'+r.control.length+'.');
-    }catch(e){setEstado(e.message);}finally{setOcupado(false);}
-  }
-  return h('section',null,h('h3',null,'Editor de dieta'),
-    h('p',null,'Objetivo: '+(datos.estimacion?.objetivo||'—')+' · RFM: '+(datos.estimacion?.rfmPct==null?'falta dato':datos.estimacion.rfmPct+'%')),
-    h('label',null,'Fase',h('select',{value:fase,onChange:e=>{setFase(e.target.value);setVista(null);},style:ft20Campo},
-      ['','DEFICIT','RECOMPOSICION','MANTENIMIENTO','SUPERAVIT'].map(k=>h('option',{key:k,value:k},k||'Elegí fase')))),
-    ['Kcal','Proteínas (g)','Carbohidratos (g)','Grasas (g)'].map((l,i)=>h('label',{key:l},l,
-      h('input',{type:'number',min:1,step:'.1',style:ft20Campo,value:objetivo[i],onChange:e=>{const v=e.target.value;setObjetivo(o=>o.map((x,j)=>j===i?v:x));setVista(null);}}))),
-    dist.map(n=>h('label',{key:n,style:{display:'block'}},h('input',{type:'checkbox',checked:habilitadas.includes(n),
-      onChange:()=>{setHabilitadas(prev=>prev.includes(n)?prev.filter(x=>x!==n):[...prev,n]);setVista(null);}}),n+' comidas')),
-    claves.filter(c=>habilitadas.includes(c.n)).map(c=>h('fieldset',{key:c.key,style:{border:'1px solid #b4c0b8'}},
-      h('legend',null,c.n+' comidas · '+c.comida+' '+c.opcion),
-      (menus[c.key]||[]).map(id=>h('button',{type:'button',key:id,onClick:()=>{
-        setMenus(prev=>({...prev,[c.key]:prev[c.key].filter(k=>k!==id)}));setVista(null);
-      }},(datos.alimentos.find(a=>a.id===id)?.nombre||id)+' ×')),
-      h('select',{value:'',style:ft20Campo,'aria-label':'Agregar alimento',onChange:e=>{const id=e.target.value;
-        if(id){setMenus(prev=>({...prev,[c.key]:[...new Set([...(prev[c.key]||[]),id])]}));setVista(null);}
-      }},h('option',{value:''},'Agregar alimento'),datos.alimentos.map(a=>h('option',{key:a.id,value:a.id},a.nombre))),
-      vista&&h('ul',null,vista.filas.filter(f=>f.Distribucion===c.n&&f.Comida===c.comida&&f.Opcion===c.opcion)
-        .map(f=>h('li',{key:f.IngredienteID},f.nombre+' · '+f.Cantidad+' g '+(f.EstadoAlimento||'')))),
-    )),
-    h('button',{type:'button',style:ft20Boton,disabled:ocupado,onClick:()=>procesar(false)},'Calcular y validar'),
-    h('button',{type:'button',style:ft20Boton,disabled:ocupado||!vista?.valido||!!pendiente,onClick:()=>procesar(true)},'Publicar propuesta'),
-    pendiente&&h('button',{type:'button',style:ft20Boton,disabled:ocupado,onClick:retirar},'Retirar propuesta pendiente'),
-    h('p',{role:'status'},estado),
-    vista&&h('details',null,h('summary',null,'Validación de combinaciones'),
-      vista.control.map(c=>h('div',{key:c.n+c.ab},c.n+' comidas · '+c.ab+' · '+c.total.join(' / ')+' · '+(c.ok?'OK':'Revisar')))));
-}
-
+ReactDOM.createRoot(document.getElementById('root')).render(h(App,null));
 </script>
 </body>
 </html>
