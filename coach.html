@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<base target="_top">
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Panel del Coach</title>
@@ -3477,26 +3478,13 @@ function App(){
 
 const FT20_API_ALTA='https://script.google.com/macros/s/AKfycby25wQXimGVxe0KhykAOhSzbGSNv5isGodl9VvEace80OLfMyDLqaBqGlY35K6XzdJH/exec';
 
-const FT20_COACH_KEY='ft20_coach_acceso';
-function ft20AccesoCoachGuardado(){
-  const enlace=new URLSearchParams(window.location.hash.slice(1));
-  const token=enlace.get('accesoCoach');
-  if(token!==null){
-    enlace.delete('accesoCoach');
-    const otros=enlace.toString();
-    window.history.replaceState(null,'',window.location.pathname+window.location.search+(otros?'#'+otros:''));
-  }
-  if(token&&/^[a-f0-9]{64}$/i.test(token))return token;
-  return localStorage.getItem(FT20_COACH_KEY)||sessionStorage.getItem(FT20_COACH_KEY)||'';
-}
-
 async function ft20AltaLlamar(accion,datos={}){
-  const r=await fetch(FT20_API_ALTA,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
-    body:JSON.stringify({accion,...datos})});
-  if(!r.ok)throw Error('No se pudo conectar con la API Web Piloto.');
-  const j=await r.json();
-  if(!j.ok)throw Error(j.error);
-  return j;
+  if(!globalThis.google?.script?.run)throw Error('Abrí la implementación de Coach en Apps Script.');
+  return new Promise((resolve,reject)=>{
+    google.script.run.withSuccessHandler(r=>{
+      if(r?.ok)resolve(r);else reject(Error(r?.error||'No se pudo completar la operación.'));
+    }).withFailureHandler(e=>reject(Error(e.message))).ft20LlamarCoachGoogle(accion,JSON.parse(JSON.stringify(datos)));
+  });
 }
 const ft20Panel={background:'#fff',color:'#14251c',border:'1px solid #a4b9ae',padding:16,borderRadius:12,margin:12,colorScheme:'light'};
 const ft20Campo={display:'block',width:'100%',boxSizing:'border-box',padding:8,margin:'4px 0 12px',background:'#fff',color:'#14251c',border:'1px solid #708479',borderRadius:4};
@@ -3736,7 +3724,6 @@ function FT20ComparativaFotos({llamar,coach=false,inicio,notificar=false}){
 }
 
 function FT20AnalisisCoach(){
-  const [acceso,setAcceso]=useState(()=>sessionStorage.getItem('ft20_coach_acceso')||'');
   const [vista,setVista]=useState(null),[filtro,setFiltro]=useState('TODOS');
   const [abierta,setAbierta]=useState(''),[decisiones,setDecisiones]=useState([]);
   const [mensaje,setMensaje]=useState(''),[ocupado,setOcupado]=useState(false);
@@ -3758,21 +3745,19 @@ function FT20AnalisisCoach(){
     return saludo+'Cerró la revisión semanal y quedó pendiente tu reporte o video. Repetí la pauta esta semana y retomamos los ajustes con el próximo reporte completo y su video.';
   };
   async function cargar(inicio){
-    if(!acceso.trim())return;
     setOcupado(true);setMensaje('');
     try{
-      const resultado=await ft20AltaLlamar('coachSemana20',{acceso:acceso.trim(),inicio});
-      sessionStorage.setItem('ft20_coach_acceso',acceso.trim());
+      const resultado=await ft20AltaLlamar('coachSemana20',{inicio});
       setVista(resultado);setAbierta('');setDecisiones([]);
     }catch(e){setMensaje(e.message);}
     finally{setOcupado(false);}
   }
-  useEffect(()=>{if(acceso.trim())cargar();},[]);
+  useEffect(()=>{cargar();},[]);
   async function publicar(ficha){
     setOcupado(true);setMensaje('');
     try{
       const resultado=await ft20AltaLlamar('coachPublicarDevolucion20',{
-        acceso:acceso.trim(),inicio:vista.inicio,reporteId:ficha.reporteId,decisiones
+        inicio:vista.inicio,reporteId:ficha.reporteId,decisiones
       });
       setVista(prev=>({...prev,filas:prev.filas.map(f=>f.id===ficha.id?{...f,devolucion:resultado.devolucion}:f)}));
       setMensaje('Devolución guardada en Sheet 2.0. Podés abrir WhatsApp desde esta ficha.');
@@ -3783,8 +3768,8 @@ function FT20AnalisisCoach(){
     if(!window.confirm('¿Confirmás el cierre del domingo para esta semana?'))return;
     setOcupado(true);setMensaje('');
     try{
-      const r=await ft20AltaLlamar('coachCerrarSemana20',{acceso:acceso.trim(),inicio:vista.inicio});
-      const actual=await ft20AltaLlamar('coachSemana20',{acceso:acceso.trim(),inicio:vista.inicio});
+      const r=await ft20AltaLlamar('coachCerrarSemana20',{inicio:vista.inicio});
+      const actual=await ft20AltaLlamar('coachSemana20',{inicio:vista.inicio});
       setVista(actual);setMostrarCierre(true);
       setMensaje('Seguimientos cerrados: '+r.cerradas+'.');
     }catch(e){setMensaje(e.message);}
@@ -3852,9 +3837,8 @@ function FT20AnalisisCoach(){
   }
   return h('section',{style:ft20Panel},
     h('h2',null,'Análisis semanal'),
-    !vista&&h('form',{onSubmit:e=>{e.preventDefault();cargar();}},
-      h('label',null,'Acceso Coach',h('input',{style:ft20Campo,type:'password',value:acceso,onChange:e=>setAcceso(e.target.value)})),
-      h('button',{style:ft20Boton,disabled:ocupado},'Consultar Sheet 2.0')),
+    !vista&&h('button',{type:'button',style:ft20Boton,disabled:ocupado,onClick:()=>cargar()},
+      ocupado?'Cargando…':'Reintentar'),
     vista&&h('div',null,
       h('label',null,'Semana revisada',h('select',{style:ft20Campo,value:vista.inicio,disabled:ocupado,onChange:e=>cargar(e.target.value)},
         vista.semanas.map(w=>h('option',{key:w.inicio,value:w.inicio},fecha(w.inicio)+' – '+fecha(w.fin))))),
@@ -3877,7 +3861,6 @@ function FT20AnalisisCoach(){
 
 function FT20CoachOficial(){
   const [tab,setTab]=useState('personas');
-  const [acceso]=useState(ft20AccesoCoachGuardado);
   const [padron,setPadron]=useState(null),[persona,setPersona]=useState(null);
   const [estado,setEstado]=useState(''),[ocupado,setOcupado]=useState(false);
   const [alta,setAlta]=useState(false),[bienvenida,setBienvenida]=useState('');
@@ -3895,17 +3878,15 @@ function FT20CoachOficial(){
     arr.map(a=>h('option',{key:a,value:a},a))));
   const btn=(label,onClick,disabled=ocupado)=>h('button',{type:'button',onClick,disabled,style:ft20Boton},label);
   const submit=label=>h('button',{type:'submit',disabled:ocupado,style:ft20Boton},label);
-  const llamar=(accion,extra={})=>ft20AltaLlamar(accion,{acceso:acceso.trim(),...extra});
+  const llamar=ft20AltaLlamar;
   async function hacer(fn) {
     setOcupado(true);setEstado('');
     try {await fn();} catch(e){setEstado(e.message);} finally {setOcupado(false);}
   }
   async function clientes(){
     const r=await llamar('oficialPadron20');setPadron(r.personas);
-    sessionStorage.setItem(FT20_COACH_KEY,acceso.trim());
-    localStorage.setItem(FT20_COACH_KEY,acceso.trim());
   }
-  useEffect(()=>{if(acceso.trim())hacer(clientes);},[]);
+  useEffect(()=>{hacer(clientes);},[]);
   function abrirTab(destino) {
     setTab(destino);setEstado('');
     if(destino==='espejo')hacer(async()=>setEspejo(await llamar('oficialEspejo20')));
@@ -4023,15 +4004,8 @@ function FT20CoachOficial(){
       padron&&[['personas','Asesorados'],['espejo','En curso'],['analisis','Análisis'],['video','Videos']].map(([k,l])=>
         h('button',{key:k,type:'button',onClick:()=>abrirTab(k),disabled:ocupado,style:{...ft20Boton,background:tab===k?'#126342':'#41524b'}},l))),
     estado&&h('div',{style:ft20Panel,role:'status'},estado),
-    padron&&btn('Cerrar sesión',()=>{
-      localStorage.removeItem(FT20_COACH_KEY);
-      sessionStorage.removeItem(FT20_COACH_KEY);
-      window.location.reload();
-    }),
-    !padron?h('section',{style:ft20Panel},ocupado?'Abriendo Coach…':
-      acceso?h(React.Fragment,null,btn('Reintentar',()=>hacer(clientes)),
-        h('p',null,'Si el acceso cambió, abrí el enlace privado más reciente.')):
-      h('p',null,'Abrí tu enlace privado de Coach una vez en este navegador.')):tab==='espejo'?verEspejo():tab==='analisis'?h(FT20AnalisisCoach,null):tab==='video'?verVideos():
+    !padron?h('section',{style:ft20Panel},
+      ocupado?'Abriendo Coach…':btn('Reintentar',()=>hacer(clientes))):tab==='espejo'?verEspejo():tab==='analisis'?h(FT20AnalisisCoach,null):tab==='video'?verVideos():
       alta?altaUI():persona?verPersona():h('section',{style:ft20Panel},
         btn('Nueva alta',()=>{setAlta(true);setBienvenida('');}),btn('Actualizar',()=>hacer(clientes)),
         h('input',{style:ft20Campo,value:buscar,onChange:e=>setBuscar(e.target.value),placeholder:'Buscar por nombre'}),
