@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<base target="_top">
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Panel del Coach</title>
@@ -3479,12 +3478,12 @@ function App(){
 const FT20_API_ALTA='https://script.google.com/macros/s/AKfycby25wQXimGVxe0KhykAOhSzbGSNv5isGodl9VvEace80OLfMyDLqaBqGlY35K6XzdJH/exec';
 
 async function ft20AltaLlamar(accion,datos={}){
-  if(!globalThis.google?.script?.run)throw Error('Abrí la implementación de Coach en Apps Script.');
-  return new Promise((resolve,reject)=>{
-    google.script.run.withSuccessHandler(r=>{
-      if(r?.ok)resolve(r);else reject(Error(r?.error||'No se pudo completar la operación.'));
-    }).withFailureHandler(e=>reject(Error(e.message))).ft20LlamarCoachGoogle(accion,JSON.parse(JSON.stringify(datos)));
-  });
+  const r=await fetch(FT20_API_ALTA,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
+    body:JSON.stringify({accion,...datos})});
+  if(!r.ok)throw Error('No se pudo conectar con la API Web Piloto.');
+  const j=await r.json();
+  if(!j.ok)throw Error(j.error);
+  return j;
 }
 const ft20Panel={background:'#fff',color:'#14251c',border:'1px solid #a4b9ae',padding:16,borderRadius:12,margin:12,colorScheme:'light'};
 const ft20Campo={display:'block',width:'100%',boxSizing:'border-box',padding:8,margin:'4px 0 12px',background:'#fff',color:'#14251c',border:'1px solid #708479',borderRadius:4};
@@ -3584,7 +3583,7 @@ function FT20DatosFichaCoach({asesoradoId,nombre,modo}){
   const [datos,setDatos]=useState(null),[error,setError]=useState('');
   useEffect(()=>{
     let activo=true;
-    ft20AltaLlamar('coachFichaDatos20',{acceso:sessionStorage.getItem('ft20_coach_acceso')||'',asesoradoId,nombre})
+    ft20AltaLlamar('coachFichaDatos20',{asesoradoId,nombre})
       .then(r=>{if(activo)setDatos(r);}).catch(e=>{if(activo)setError(e.message);});
     return()=>{activo=false;};
   },[asesoradoId,nombre]);
@@ -3868,7 +3867,6 @@ function FT20CoachOficial(){
   const [buscar,setBuscar]=useState('');
   const [sub,setSub]=useState('rutina');
   const publicaciones=useRef({});
-  const enlace=useRef(null);
   const tipos=['BASICA','ONLINE','PRESENCIAL'];
   const musculos=['Pecho','Espalda','Hombro','Bíceps','Tríceps','Cuádriceps','Femorales','Glúteos','Gemelos','Abdominales'];
   const modos=['base','fuerza','intensidad','volumen','hibrido'];
@@ -3903,22 +3901,12 @@ function FT20CoachOficial(){
     await hacer(async()=>{
       const p=await llamar('oficialAlta20',f);
       const basica=p.plan==='BASICA';
-      let app='https://entreno-basico.vercel.app/';
-      if(!basica){
-        const r=await invitar(p);
-        app=r;
-      }
+      const app=basica?'https://entreno-basico.vercel.app/':'https://asesoria-fuerza-t.vercel.app/';
       setBienvenida(basica?'Hola '+p.nombre+'. Ya está disponible tu app Básica: '+app:
         'Hola '+p.nombre+'. Ya está lista tu ficha de asesoría: '+app+
-        '. Abrí el enlace una vez y entrá con tu nombre. Para completar lo que falte en la semana 1, pasame por WhatsApp tu edad, altura y el promedio de peso y cintura que hayas registrado.');
+        '. Abrí el enlace y entrá con tu nombre. Para completar lo que falte en la semana 1, pasame por WhatsApp tu edad, altura y el promedio de peso y cintura que hayas registrado.');
       await clientes();
     });
-  }
-  async function invitar(p) {
-    const r=await llamar('comparativaInvitar20',{asesoradoId:p.id,nombre:p.nombre});
-    const url=new URL('https://asesoria-fuerza-t.vercel.app/');
-    url.hash=new URLSearchParams({comparativa:r.token,persona:r.id,nombre:r.nombre}).toString();
-    return url.toString();
   }
   function identificador(tipo,payload) {
     const clave=JSON.stringify(payload);
@@ -3947,13 +3935,9 @@ function FT20CoachOficial(){
       btn('Volver al padrón',()=>{setPersona(null);setBienvenida('');}),h('h2',null,p.nombre),
       h('p',null,p.plan+' · '+p.estado+' · Semana 1: '+(p.semana1||'—')),
       p.ultimo&&h('p',null,'Último reporte · '+p.ultimo.fecha+' · '+(p.ultimo.peso??'—')+' kg · '+(p.ultimo.cintura??'—')+' cm'),
-      p.plan!=='BASICA'&&p.estado==='ACTIVO'&&btn('Preparar enlace individual',()=>hacer(async()=>{
-        if(!window.confirm('¿Generar un enlace individual nuevo? Si había uno anterior, se reemplazará.'))return;
-        enlace.current=await invitar(p);setBienvenida('Hola '+p.nombre+'. Abrí una vez tu enlace individual y entrá con tu nombre: '+enlace.current);
-      })),
       bienvenidaUI(),
       datos&&h('div',null,
-        [['resumen','Resumen'],['rutina','✎ Rutina'],['dieta','Dieta'],['datos','Datos iniciales'],['fotos','Comparativa']].map(([k,l])=>h('button',{
+        [['resumen','Resumen'],['rutina','✎ Rutina'],['dieta','Dieta'],['datos','Datos iniciales']].map(([k,l])=>h('button',{
           key:k,type:'button',style:{...ft20Boton,background:sub===k?'#126342':'#41524b'},onClick:()=>setSub(k)},l)),
         sub==='resumen'&&h(FT20DatosFichaCoach,{key:p.id+'-resumen',asesoradoId:p.id,nombre:p.nombre,modo:'med'}),
         sub==='rutina'&&h(FT20DatosFichaCoach,{key:p.id+'-marcas',asesoradoId:p.id,nombre:p.nombre,modo:'ent'}),
@@ -3968,10 +3952,8 @@ function FT20CoachOficial(){
         campo('altura','Altura (cm)',{type:'number',min:50,max:250}),
         campo('peso','Peso (kg)',{type:'number',step:'.1'}),
         campo('cintura','Cintura (cm)',{type:'number',step:'.1'}),
-        campo('fecha','Fecha de medición',{type:'date'}),campo('whatsapp','WhatsApp',{type:'tel'}),submit('Guardar datos')),
-        sub==='fotos'&&h(FT20ComparativaFotos,{coach:true,inicio:p.id,
-          llamar:(accion,extra)=>llamar(accion,{asesoradoId:p.id,nombre:p.nombre,...extra})})
-      ));
+        campo('fecha','Fecha de medición',{type:'date'}),campo('whatsapp','WhatsApp',{type:'tel'}),submit('Guardar datos'))));
+
   }
   function verEspejo(){
     return h('section',{style:ft20Panel},h('h2',null,'En curso'),
@@ -4004,8 +3986,7 @@ function FT20CoachOficial(){
       padron&&[['personas','Asesorados'],['espejo','En curso'],['analisis','Análisis'],['video','Videos']].map(([k,l])=>
         h('button',{key:k,type:'button',onClick:()=>abrirTab(k),disabled:ocupado,style:{...ft20Boton,background:tab===k?'#126342':'#41524b'}},l))),
     estado&&h('div',{style:ft20Panel,role:'status'},estado),
-    !padron?h('section',{style:ft20Panel},
-      ocupado?'Abriendo Coach…':btn('Reintentar',()=>hacer(clientes))):tab==='espejo'?verEspejo():tab==='analisis'?h(FT20AnalisisCoach,null):tab==='video'?verVideos():
+    !padron?h('section',{style:ft20Panel},ocupado?'Cargando asesorados…':btn('Reintentar',()=>hacer(clientes))):tab==='espejo'?verEspejo():tab==='analisis'?h(FT20AnalisisCoach,null):tab==='video'?verVideos():
       alta?altaUI():persona?verPersona():h('section',{style:ft20Panel},
         btn('Nueva alta',()=>{setAlta(true);setBienvenida('');}),btn('Actualizar',()=>hacer(clientes)),
         h('input',{style:ft20Campo,value:buscar,onChange:e=>setBuscar(e.target.value),placeholder:'Buscar por nombre'}),
