@@ -955,7 +955,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   if(isViewingPast&&hist&&wk){
     _wSnap=hist.find(function(w){return w.wi===wk.id||w.id===wk.id;})||null;
     if(_wSnap&&_wSnap.rutina&&_wSnap.rutina.assign){
-      cfg=Object.assign({},cfg,{num:_wSnap.rutina.num||0,assign:_wSnap.rutina.assign,bloque:_wSnap.rutina.bloque||'volumen',series:_wSnap.rutina.series||2,bloqueInicio:_wSnap.rutina.bloqueInicio||1,pautaVersionId:_wSnap.rutina.pautaVersionId||'',pautaVigenteDesde:_wSnap.rutina.pautaVigenteDesde||''});
+      cfg=Object.assign({},cfg,{num:_wSnap.rutina.num||0,assign:_wSnap.rutina.assign,detalle:_wSnap.rutina.detalle||{},bloque:_wSnap.rutina.bloque||'volumen',series:_wSnap.rutina.series||2,bloqueInicio:_wSnap.rutina.bloqueInicio||1,pautaVersionId:_wSnap.rutina.pautaVersionId||'',pautaVigenteDesde:_wSnap.rutina.pautaVigenteDesde||''});
     }else if(!cfg?.num){
       _historicalSnapshotMissing=true;
       cfg={num:0,assign:{A:[],B:[],C:[],D:[],E:[]},bloque:'volumen',series:2,bloqueInicio:1};
@@ -969,7 +969,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     rehab:{label:'Rehabilitación',color:'#8B5CF6',emoji:'🩺',hint:'3 series efectivas con reps pautadas y registro de cumplimiento. Sin progresión automática.'}
   };
   const bloque=(cfg?.bloque||'volumen').toLowerCase();
-  const bloqueInfo=BLOQUES[bloque]||BLOQUES.volumen;
+  const bloqueInfo=bloque==='hibrido'?{label:'Híbrido',emoji:'🏋️',hint:'Cada ejercicio sigue el protocolo y las series que pautó tu coach.'}:BLOQUES[bloque]||BLOQUES.volumen;
   const bloqueInicio=cfg?.bloqueInicio||1;
   const wkNum=wk?.num||1;
   const weeksInBlock=Math.max(0,wkNum-bloqueInicio);
@@ -1083,7 +1083,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   // El principal de Fuerza NO usa sr.r1: test, protocolo cumplido y back-off
   // se registran en estructuras separadas. Una pauta sin confirmación no es ejecución.
   function forceShareToday(ex){
-    if(bloque!=='fuerza'||rolFuerza(ex)!=='principal')return [];
+    if(bloqueDe(ex)!=='fuerza'||rolFuerza(ex)!=='principal')return [];
+    const semana=semanaProtocolo(ex),esDia1Fuerza=semana===1,esRetestFuerza=semana===8;
     const out=[];
     const t=rmTest?.[ex.id]||rmTest?.[String(ex.id)]||{};
     const testKg=Number(t.kg),testReps=Number(t.reps);
@@ -1092,12 +1093,12 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       const confirmada=esDia1Fuerza?getRmRef(ex)>0:getRmRefFinal(ex)>0;
       if(confirmada)out.push({kg:testKg,reps:testReps,serie:1,tipo:esDia1Fuerza?'test':'retest'});
     }
-    const p=protoActual();
+    const p=protoActual(ex);
     if(p&&getForceProto(ex)==='si'){
       const kg=kgPrincipal(ex);
-      if(kg>0)for(let i=1;i<=p.series;i++)out.push({kg,reps:p.reps,serie:i,tipo:'protocolo confirmado'});
+      if(kg>0)for(let i=1;i<=(pautaEjercicio(ex)?.series??p.series);i++)out.push({kg,reps:p.reps,serie:i,tipo:'protocolo confirmado'});
     }
-    if(semEnBloque>=1&&semEnBloque<=7){
+    if(semana>=1&&semana<=7){
       const back=forceBackoff?.[ex.id]||forceBackoff?.[String(ex.id)]||{};
       const kg=kgBackoff(ex),reps=Number(back.reps);
       if(kg>0&&reps>0&&reps<=30)out.push({kg,reps,serie:'BO',tipo:'back-off'});
@@ -1106,10 +1107,12 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   }
   function forceShareFromSnapshot(d,sem,ex){
     const rutina=d?.rutina||{},exec=d?.exec||{};
-    if(String(rutina.bloque||'').toLowerCase()!=='fuerza')return [];
-    const assign=Array.isArray(rutina.assign?.[activeSess])?rutina.assign[activeSess].flat(Infinity):[];
-    if(String(assign[0])!==String(ex.origId??ex.id) && String(assign[0])!==String(ex.id))return [];
-    const id=String(assign[0]),idx=Number(rutina.semanaBloque)||(Number(String(sem).replace('sem_',''))-Number(rutina.bloqueInicio||1)+1);
+    const asignados=(rutina.assign?.[activeSess]||[]).flat(Infinity);
+    const id=String(ex.origId??ex.id);
+    const pauta=ftFichaEjercicio(rutina,activeSess,id);
+    if(!(pauta?.protocolo==='fuerza'||rutina.bloque==='fuerza'&&String(asignados[0])===id))return [];
+    const idx=pauta?Number(String(sem).replace('sem_',''))-(Number(pauta.inicio)||Number(rutina.bloqueInicio)||1)+1:
+      Number(rutina.semanaBloque)||(Number(String(sem).replace('sem_',''))-Number(rutina.bloqueInicio||1)+1);
     const fp=exec.forceProto?.[activeSess]||{},bo=exec.forceBackoff?.[activeSess]?.[id]||{};
     const refs=exec.forceRefs?.[activeSess]||{},tests=exec.forceTests?.[activeSess]||{};
     const t=tests[id]||{},rm=Number(refs[id]);
@@ -1151,7 +1154,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     if(!isViewingPast&&!isViewingFuture){
       const force=forceShareToday(ex);
       if(force.length)result.push(...force.map(r=>({sem:wkId,kg:r.kg,reps:r.reps,e1:r.kg*(1+r.reps/30),source:'actualFuerza',tipo:r.tipo})));
-      else if(!(bloque==='fuerza'&&rolFuerza(ex)==='principal')&&currKg>0&&currReps>0&&currReps<=30){
+      else if(!(bloqueDe(ex)==='fuerza'&&rolFuerza(ex)==='principal')&&currKg>0&&currReps>0&&currReps<=30){
         result.push({sem:wkId,kg:currKg,reps:currReps,e1:currKg*(1+currReps/30),source:'actual'});
       }
     }
@@ -1200,9 +1203,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       title='ENTRENAMIENTO DE HOY';subtitle='Tonelaje efectivo acreditado';
       const reps=sessionReps?.[activeSess]?.[ex.id]||{};
       const force=forceShareToday(ex);
-      const rs=(bloque==='fuerza'&&rolFuerza(ex)==='principal')
+      const rs=(bloqueDe(ex)==='fuerza'&&rolFuerza(ex)==='principal')
         ?force.map(s=>({r:s.reps,kg:s.kg,total:s.kg*s.reps,n:s.serie}))
-        :['r1','r2','r3','r4','r5'].map((k,i)=>{const r=Number(reps[k]),kg=explicitaKg(activeSess,ex.id,i+1);return r>0&&kg>0?{r,kg,total:r*kg,n:i+1}:null;}).filter(Boolean);
+        :seriesKeysEx(ex).map((k,i)=>{const r=Number(reps[k]),kg=explicitaKg(activeSess,ex.id,i+1);return r>0&&kg>0?{r,kg,total:r*kg,n:i+1}:null;}).filter(Boolean);
       const total=rs.reduce((sum,x)=>sum+x.total,0);
       main=rs.length?fmt(total)+' kg':'Sin tonelaje confirmado';
       info=rs.length?rs.length+' series con kg × reps confirmados':'Ninguna serie con kg × reps confirmado';
@@ -1461,7 +1464,10 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     {sems:[7],series:5,reps:1,pct:95}
   ];
   const semEnBloque=weeksInBlock+1;
+  const pautaEjercicio=ex=>ftFichaEjercicio(cfg,activeSess,ex.origId??ex.id);
+  const bloqueDe=ex=>{const id=pautaEjercicio(ex)?.protocolo||bloque;return id==='rehabilitacion'?'rehab':id;};
   const rolFuerza=(ex)=>{
+    if(pautaEjercicio(ex)?.protocolo==='fuerza')return 'principal';
     const lista=(cfg.assign[activeSess]||[]);
     const slotId=(ex&&ex.origId!==undefined&&ex.origId!==null)?ex.origId:ex.id;
     let pos=-1,count=0;
@@ -1480,28 +1486,32 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     return pos;
   };
   const roleLabel=(ex)=>{
+    const p=pautaEjercicio(ex);
+    if(p)return (BLOQUES[bloqueDe(ex)]?.label||p.protocolo)+' · '+({prioritario:'Prioritario',normal:'Normal',mantenimiento:'Mantenimiento'}[p.prioridad]||'');
     if(bloque==='fuerza'){const r=rolFuerza(ex);return r==='principal'?'Principal':r==='accesorio'?'Accesorio':'Finalizador';}
     if(bloque==='volumen'){const p=slotPosition(ex);return p>=0&&p<=1?'Prioridad':p>=2&&p<=3?'Normal':p>=4?'Mantenimiento':'';}
     return '';
   };
-  const protoActual=()=>FUERZA_PROTOCOLO.find(p=>p.sems.includes(semEnBloque))||null;
+  const inicioProtocolo=ex=>Number(pautaEjercicio(ex)?.inicio)||bloqueInicio;
+  const semanaProtocolo=ex=>Math.max(1,wkNum-inicioProtocolo(ex)+1);
+  const protoActual=ex=>FUERZA_PROTOCOLO.find(p=>p.sems.includes(ex?semanaProtocolo(ex):semEnBloque))||null;
   // Fuerza: la referencia pertenece al bloque, no al usuario para siempre.
-  const rmRefKey=(ex)=>`ase_${user}_rmRef_b${bloqueInicio}_${activeSess}_${ex.id}`;
+  const rmRefKey=(ex)=>`ase_${user}_rmRef_b${inicioProtocolo(ex)}_${activeSess}_${ex.id}`;
   const rmRefLegacyKey=(ex)=>`ase_${user}_rmRef_${activeSess}_${ex.id}`;
   const getRmRef=(ex)=>{
     // Un snapshot histórico sin referencia no invalida un test de S1 recuperado posteriormente.
     // La referencia se identifica por bloque + sesión + ejercicio, no por la semana visualizada.
     if(isViewingPast&&_wSnap?.exec?.forceRefs){const z=parseFloat(_wSnap.exec.forceRefs?.[activeSess]?.[ex.id]??_wSnap.exec.forceRefs?.[activeSess]?.[String(ex.id)]);if(z>0)return z;}
     let v=parseFloat(localStorage.getItem(rmRefKey(ex)));
-    if(!(v>0)&&!isViewingPast){v=parseFloat(localStorage.getItem(rmRefLegacyKey(ex)));if(v>0)try{localStorage.setItem(rmRefKey(ex),String(v));}catch(e){}}
+    if(!(v>0)&&!isViewingPast&&!pautaEjercicio(ex)){v=parseFloat(localStorage.getItem(rmRefLegacyKey(ex)));if(v>0)try{localStorage.setItem(rmRefKey(ex),String(v));}catch(e){}}
     return v>0?v:0;
   };
-  const rmRefFinalKey=(ex)=>`ase_${user}_rmRefFinal_b${bloqueInicio}_${activeSess}_${ex.id}`;
+  const rmRefFinalKey=(ex)=>`ase_${user}_rmRefFinal_b${inicioProtocolo(ex)}_${activeSess}_${ex.id}`;
   const rmRefFinalLegacyKey=(ex)=>`ase_${user}_rmRefFinal_${activeSess}_${ex.id}`;
-  const getRmRefFinal=(ex)=>{if(isViewingPast&&_wSnap?.exec?.forceFinalRefs){const z=parseFloat(_wSnap.exec.forceFinalRefs?.[activeSess]?.[ex.id]||_wSnap.exec.forceFinalRefs?.[activeSess]?.[String(ex.id)]);return isNaN(z)?0:z;}let v=parseFloat(localStorage.getItem(rmRefFinalKey(ex)));if(isNaN(v)&&!isViewingPast){v=parseFloat(localStorage.getItem(rmRefFinalLegacyKey(ex)));if(!isNaN(v))try{localStorage.setItem(rmRefFinalKey(ex),String(v));}catch(e){}}return isNaN(v)?0:v;};
+  const getRmRefFinal=(ex)=>{if(isViewingPast&&_wSnap?.exec?.forceFinalRefs){const z=parseFloat(_wSnap.exec.forceFinalRefs?.[activeSess]?.[ex.id]||_wSnap.exec.forceFinalRefs?.[activeSess]?.[String(ex.id)]);return isNaN(z)?0:z;}let v=parseFloat(localStorage.getItem(rmRefFinalKey(ex)));if(isNaN(v)&&!isViewingPast&&!pautaEjercicio(ex)){v=parseFloat(localStorage.getItem(rmRefFinalLegacyKey(ex)));if(!isNaN(v))try{localStorage.setItem(rmRefFinalKey(ex),String(v));}catch(e){}}return isNaN(v)?0:v;};
   const setRmRef=(ex,val)=>{try{localStorage.setItem(rmRefKey(ex),String(val));}catch(e){}};
   const setRmRefFinal=(ex,val)=>{try{localStorage.setItem(rmRefFinalKey(ex),String(val));}catch(e){}};
-  const forceInitialKey=(ex)=>`ase_${user}_forceInitial_b${bloqueInicio}_${activeSess}_${ex.id}`;
+  const forceInitialKey=(ex)=>`ase_${user}_forceInitial_b${inicioProtocolo(ex)}_${activeSess}_${ex.id}`;
   const getForceInitial=(ex)=>{
     if(isViewingPast&&_wSnap?.exec?.forceInitial){const z=_wSnap.exec.forceInitial?.[activeSess]?.[ex.id]||_wSnap.exec.forceInitial?.[activeSess]?.[String(ex.id)];if(z)return z;}
     try{return JSON.parse(localStorage.getItem(forceInitialKey(ex))||'null');}catch(e){return null;}
@@ -1525,20 +1535,19 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     guardarRegistroFuerza(forceBackoffKey,{...actual,[ex.id]:{...(actual[ex.id]||{}),reps:v}});
   };
   const epley=(kg,reps)=>Math.round(kg*(1+reps/30));
-  const esDia1Fuerza=bloque==='fuerza'&&semEnBloque===1;
-  const esRetestFuerza=bloque==='fuerza'&&semEnBloque===8;
-  const fuerzaCerrada=bloque==='fuerza'&&semEnBloque>8;
   // Test/retest = ejecución semanal, no estado global de la sesión.
   const rmTestLSKey=`ase_${user}_rmTest_${wk.id}_${activeSess}`;
-  const readRmTest=()=>{if(isViewingPast&&_wSnap?.exec?.forceTests)return _wSnap.exec.forceTests[activeSess]||{};try{const scoped=JSON.parse(localStorage.getItem(rmTestLSKey)||'null');if(scoped)return scoped;if(!isViewingPast&&!isViewingFuture){const legacy=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${activeSess}`)||'null');if(legacy){localStorage.setItem(rmTestLSKey,JSON.stringify(legacy));return legacy;}}}catch(e){}return {};};
+  const readRmTest=()=>{if(isViewingPast&&_wSnap?.exec?.forceTests)return _wSnap.exec.forceTests[activeSess]||{};try{const scoped=JSON.parse(localStorage.getItem(rmTestLSKey)||'null');if(scoped)return scoped;if(!isViewingPast&&!isViewingFuture&&bloque!=='hibrido'){const legacy=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${activeSess}`)||'null');if(legacy){localStorage.setItem(rmTestLSKey,JSON.stringify(legacy));return legacy;}}}catch(e){}return {};};
   const rmTest=readRmTest();
   const setRmTest=actualizar=>guardarRegistroFuerza(rmTestLSKey,actualizar(readRmTest()));
-  const kgPrincipal=(ex)=>{const p=protoActual();if(!p)return 0;const rm=getRmRef(ex);return rm>0?Math.round((rm*p.pct/100)/2.5)*2.5:0;};
+  const kgPrincipal=(ex)=>{const p=protoActual(ex);if(!p)return 0;const rm=getRmRef(ex);return rm>0?Math.round((rm*p.pct/100)/2.5)*2.5:0;};
   const kgBackoff=(ex)=>{const rm=getRmRef(ex);return rm>0?Math.round((rm*0.70)/2.5)*2.5:0;};
   const seriesKeysEx=(ex)=>{
+    const pautadas=pautaEjercicio(ex)?.series;
+    if(pautadas)return Array.from({length:pautadas},(_,i)=>'r'+(i+1));
     if(bloque!=='fuerza')return SERIES_KEYS;
     const rol=rolFuerza(ex);
-    const p=protoActual();
+    const p=protoActual(ex);
     const n=rol==='principal'?(p?p.series:0):(rol==='accesorio'?2:1);
     return ['r1','r2','r3','r4','r5'].slice(0,n);
   };
@@ -1650,10 +1659,11 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
 
   const canIncreaseKg=ex=>{
     if(!hasProgression)return false;
-    if(bloque==='fuerza'&&rolFuerza(ex)==='principal')return false;
+    if(bloqueDe(ex)==='fuerza'&&rolFuerza(ex)==='principal')return false;
     return true;
   };
   const nKg=ex=>{
+    const bloque=bloqueDe(ex);
     const curKg=bloque==='base'?ftKgPositivo(getKg(ex)):explicitaKg(activeSess,ex.id,1);if(!curKg)return null;
     if(bloque==='base')return baseProto[ex.id]==='si'?rKg(curKg*1.05):null;
     if(bloque==='rehab')return null;
@@ -1662,7 +1672,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       const r1f=ftRepsPositivas(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
       return r1f>=ex.hi?rKg(curKg*1.05):null;
     }
-    if(!canIncreaseKg(ex))return null;
+    if(!canIncreaseKg(ex)&&!(pautaEjercicio(ex)&&bloque==='volumen'))return null;
     const r1=ftRepsPositivas(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
     return r1>=ex.hi?rKg(curKg*1.05):null;
   };
@@ -1718,7 +1728,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   const sessExes=sessGroups.flat();
 
   if(loadingExes)return h('div',{style:{...card,textAlign:'center',padding:'40px 20px'}},h('div',{style:{fontSize:'30px',marginBottom:'8px'}},'⏳'),h('div',{style:{fontSize:'14px',color:'#999'}},'Cargando ejercicios...'));
-  const duracionBloque=bloque==='fuerza'?8:6;
+  const duracionBloque=ftDuracionRutina(cfg);
   if(semEnBloque>duracionBloque)return h('div',{style:{...card,textAlign:'center',padding:'36px 20px',border:'1px solid #E5E7EB'}},h('div',{style:{fontSize:'28px',marginBottom:'8px'}},'⏸️'),h('div',{style:{fontSize:'16px',fontWeight:'900',color:'#111'}},'Bloque finalizado, esperando planificación'),h('div',{style:{fontSize:'12px',color:'#777',marginTop:'6px'}},'El bloque '+bloqueInfo.label+' terminó en la semana '+duracionBloque+'. No se genera una semana nueva automáticamente.'));
   return h('div',null,
     prCelebracion&&h('div',{style:{...card,background:'#2E211C',border:'1px solid #F45116',color:'#FFFFFF',marginBottom:'12px',padding:'16px'}},
@@ -1754,7 +1764,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       ),
       h('div',{style:{display:'flex',gap:'6px'}},SESS.map(s=>h('button',{key:s,onClick:()=>setActiveSess(s),className:'ft-session-tab'+(activeSess===s?' ft-session-active':''),style:{flex:1,minWidth:0,padding:'9px 4px',cursor:'pointer',borderRadius:'9px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:'4px'}},
         h('span',{className:'ft-session-name'},s),
-        h('span',{className:'ft-session-sub'},(cfg.assign[s]||[]).length+' ej.')
+        h('span',{className:'ft-session-sub'},(cfg.assign[s]||[]).flat().length+' ej.')
       )))
     ),
     // ── CORRECCIÓN DE SEMANA PASADA ──
@@ -1775,7 +1785,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
               var raw=localStorage.getItem('ase_'+user+'_'+wk.id);
               var d=raw?JSON.parse(raw):(semData?Object.assign({},semData):{
                 wi:wk.id,wl:wk.label||'',num:wk.num||0,sr:{},skUsed:{},sk:{},e:exes,
-                rutina:{num:cfg.num,assign:JSON.parse(JSON.stringify(cfg.assign||{})),bloque:bloque,series:cfg.series,bloqueInicio:cfg.bloqueInicio}
+                rutina:{num:cfg.num,assign:JSON.parse(JSON.stringify(cfg.assign||{})),bloque:bloque,detalle:cfg.detalle||{},series:cfg.series,bloqueInicio:cfg.bloqueInicio}
               });
               var bp={};try{bp=JSON.parse(localStorage.getItem(`ase_${user}_baseProto_${wk.id}_${activeSess}`)||'{}');}catch(e){}
               Object.keys(corrEdits).forEach(function(k){
@@ -2004,6 +2014,11 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
       : sessGroups.map((group,gi)=>{
           const isBiserie=group.length>1;
           const exCard=(ex)=>{
+            const pauta=pautaEjercicio(ex),bloque=bloqueDe(ex);
+            const semEnBloque=semanaProtocolo(ex);
+            const esDia1Fuerza=bloque==='fuerza'&&semEnBloque===1;
+            const esRetestFuerza=bloque==='fuerza'&&semEnBloque===8;
+            const fuerzaCerrada=bloque==='fuerza'&&semEnBloque>8;
             const nk=nKg(ex),to=tut===ex.id,prev=prevBestSet(ex);
             const kgPautado=ftKgPositivo(getKg(ex));
             const kgAprox=explicitaKg(activeSess,ex.id,1)||kgPautado;
@@ -2109,7 +2124,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                   );
                 }
                 if(fuerzaCerrada)return h('div',{style:{marginBottom:'10px',background:'#F5F5F5',border:'1px solid #DDD',borderRadius:'8px',padding:'10px',fontSize:'12px',fontWeight:'700',color:'#555'}},'Bloque Fuerza finalizado · esperando próxima planificación del coach.');
-                const p=protoActual();
+                const p=protoActual(ex);
                 if(!p)return null;
                 const mainKg=kgPrincipal(ex);
                 return h('div',null,
@@ -2119,7 +2134,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                   ),
                   h('div',{style:{marginBottom:'8px',background:'#F3E8FF',border:'1px solid #D8B4FE',borderRadius:'8px',padding:'10px'}},
                     h('div',{style:{fontSize:'12px',fontWeight:'800',color:'#7E22CE'}},'TRABAJO PRINCIPAL · Semana '+semEnBloque),
-                    h('div',{style:{fontSize:'14px',color:'#6B21A8',marginTop:'4px',fontWeight:'900'}},p.series+' × '+p.reps+' · '+p.pct+'% · '+(mainKg||'—')+' kg'),
+                    h('div',{style:{fontSize:'14px',color:'#6B21A8',marginTop:'4px',fontWeight:'900'}},(pauta?.series??p.series)+' × '+p.reps+' · '+p.pct+'% · '+(mainKg||'—')+' kg'),
                     h('div',{style:{fontSize:'11px',color:'#7E22CE',marginTop:'5px',fontWeight:'700'}},'No modificar series, reps ni kg.'),
                     !ref&&h('div',{style:{fontSize:'11px',color:'#9A3412',marginTop:'6px',fontWeight:'700'}},'Falta realizar o registrar el test de Semana 1. Sin ese e1RM no se calcula el protocolo.'),
                     ref>0&&semEnBloque>=2&&semEnBloque<=7&&h('div',{style:{marginTop:'10px',paddingTop:'9px',borderTop:'1px solid #D8B4FE'}},
@@ -2167,7 +2182,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
               (bloque==='fuerza'&&rolFuerza(ex)==='principal')?null:
               (bloque==='base'||bloque==='rehab')
                 ?h('div',{style:{marginBottom:'10px',background:'#F5F5F5',border:'1px solid #E5E7EB',borderRadius:'8px',padding:'10px 12px',textAlign:'center'}},
-                    h('div',{style:{fontSize:'15px',fontWeight:'900',color:'#333'}},'3 series efectivas de '+Math.round((ex.low+ex.hi)/2)+' reps'),
+                    h('div',{style:{fontSize:'15px',fontWeight:'900',color:'#333'}},(pauta?.series??3)+' series efectivas de '+Math.round((ex.low+ex.hi)/2)+' reps'),
                     h('div',{style:{fontSize:'10px',color:'#888',marginTop:'3px'}},'Carga pautada: '+(getKg(ex)||'—')+' kg')
                   )
                 :h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px',marginBottom:nk?'10px':'0'}},
@@ -2225,7 +2240,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
           const tecBanner=null;
           if(isBiserie){
             return h('div',{key:'g'+gi,style:card},
-              h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'12px'}},h('div',{style:{flex:1,height:'1px',background:'rgba(0,0,0,0.08)'}}),h('span',{style:{fontSize:'10px',fontWeight:'800',color:'#999',letterSpacing:'0.1em'}},group.length>2?'SERIE GIGANTE':'BISERIE'),h('div',{style:{flex:1,height:'1px',background:'rgba(0,0,0,0.08)'}})),
+              h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'12px'}},h('div',{style:{flex:1,height:'1px',background:'rgba(0,0,0,0.08)'}}),h('span',{style:{fontSize:'10px',fontWeight:'800',color:'#999',letterSpacing:'0.1em'}},group.length===2?'BISERIE':group.length===3?'TRISERIE':'SERIE GIGANTE'),h('div',{style:{flex:1,height:'1px',background:'rgba(0,0,0,0.08)'}})),
               group.map(ex=>exCard(ex)),
               tecBanner
             );
@@ -2562,16 +2577,67 @@ var AGUA_STATES=[
 var DS6=['L','M','X','J','V','S'];
 // AUDITORIA CANONICA DE SESIONES: ninguna carga sugerida es evidencia de ejecución.
 
+function ftConvertirRutina(fila,ejercicios){
+  const num=Math.min(5,Math.max(1,parseInt(fila.NumSesiones)||3));
+  const assign={},detalle={};
+  const norm2=n=>n.trim().toLowerCase().replace(/[áàä]/g,'a').replace(/[éèë]/g,'e').replace(/[íìï]/g,'i').replace(/[óòö]/g,'o').replace(/[úùü]/g,'u').replace(/ñ/g,'n');
+  ['A','B','C','D','E'].slice(0,num).forEach(s=>{
+    let configuracion;
+    try{configuracion=JSON.parse(fila['Sesion'+s+'Data']||'null');}catch(e){}
+    if(configuracion?.formato==='ft-sesion-1'&&Array.isArray(configuracion.grupos)){
+      detalle[s]={};
+      assign[s]=configuracion.grupos.map(grupo=>grupo.map(item=>{
+        const ex=ejercicios.find(e=>String(e.id)===String(item.id))||
+          ejercicios.find(e=>norm2(e.n)===norm2(item.nombre||''));
+        if(!ex)return null;
+        if(item.protocolo)detalle[s][String(ex.id)]=item;
+        return ex.id;
+      }).filter(id=>id!==null)).filter(g=>g.length).map(g=>g.length===1?g[0]:g);
+      return;
+    }
+    const nombres=String(fila['Sesion'+s]||'').split(',').map(n=>n.trim()).filter(Boolean);
+    const buscar=n=>ejercicios.find(e=>norm2(e.n)===norm2(n))?.id??null;
+    assign[s]=nombres.map(nombre=>{
+      const directo=buscar(nombre);
+      if(directo!==null)return directo;
+      if(nombre.includes('+')){
+        const grupo=nombre.split('+').map(n=>buscar(n.trim()));
+        if(grupo.every(id=>id!==null))return grupo;
+      }
+      return null;
+    }).filter(v=>v!==null);
+  });
+  const hiitSess=['A','B','C','D','E'].slice(0,num).map(s=>{
+    const nom=String(fila['HIIT'+s]||'').trim();
+    if(!nom)return null;
+    return{id:s,nom,detalle:String(fila['HIIT'+s+'Detalle']||'').trim(),ritmo:String(fila['HIIT'+s+'Ritmo']||'').trim()};
+  }).filter(Boolean);
+  const normBloque=s=>{
+    const n=s.toLowerCase().trim().replace(/[áàä]/g,'a').replace(/[éèë]/g,'e').replace(/[íìï]/g,'i').replace(/[óòö]/g,'o').replace(/[úùü]/g,'u').replace(/ñ/g,'n');
+    const MAP={'rehabilitacion':'rehab','rehab':'rehab','progresion base':'base','progresionbase':'base','base':'base','intensidad':'intensidad','volumen':'volumen','fuerza':'fuerza','hibrido':'hibrido'};
+    return MAP[n]||n;
+  };
+  return {num,assign,detalle,series:Math.min(4,Math.max(2,parseInt(fila.Series)||2)),bloque:normBloque(String(fila.Bloque||'volumen')),bloqueInicio:parseInt(fila.BloqueInicio)||1,hiit:hiitSess,pautaVersionId:String(fila.PautaVersionId||''),pautaVigenteDesde:ftFechaPauta(fila.PautaVigenteDesde)};
+    }
+function ftFichaEjercicio(cfg,sesion,id){
+ return cfg?.bloque==='hibrido'?cfg.detalle?.[sesion]?.[String(id)]||null:null;
+}
+function ftDuracionRutina(cfg){
+ if(cfg?.bloque==='fuerza')return 8;
+ if(cfg?.bloque!=='hibrido')return 6;
+ const inicio=Number(cfg.bloqueInicio)||1;
+ const fuerza=Object.values(cfg.detalle||{}).flatMap(s=>Object.values(s).filter(e=>e.protocolo==='fuerza'));
+ return Math.max(6,...fuerza.map(e=>8+Math.max(0,(Number(e.inicio)||inicio)-inicio)));
+}
 function ftSessionAudit(user,wk,cfg,exes,sr,registro){
  const wkId=wk&&wk.id||'';
  const read=(key)=>{try{return JSON.parse(localStorage.getItem(key)||'{}')||{};}catch(_e){return{};}};
  const omit=registro?registro.exec?.omitSeries||{}:read(`ase_${user}_omitSeries_${wkId}`);
  const sk=registro?registro.seriesKg||{}:ftReadKgSeries(user,wkId);
  const sessionNo=registro?registro.exec?.sessionNotDone||{}:read(`ase_${user}_sessionNotDone_${wkId}`);
- const block=String(cfg?.bloque||'volumen').toLowerCase();
+ const bloqueRutina=String(cfg?.bloque||'volumen').toLowerCase();
  const bn=Math.max(1,(Number(wk?.num)||1)-(Number(cfg?.bloqueInicio)||1)+1);
- if(bn>(block==='fuerza'?8:6))return [];
- const n=ftSeriesTrabajo(block,cfg?.series,bn);
+ if(bn>ftDuracionRutina(cfg))return [];
  const num=v=>ftRepsPositivas(v)!==null;
  const cargoKg=v=>ftKgPositivo(v)!==null||/^0(?:[.,]0+)?$/.test(String(v??'').trim());
  const all=[];
@@ -2585,6 +2651,10 @@ function ftSessionAudit(user,wk,cfg,exes,sr,registro){
   const backoff=registro?(registro.exec?.forceBackoff?.[sess]||{}):read(`ase_${user}_forceBackoff_${wkId}_${sess}`);
   for(let j=0;j<ids.length;j++){
    const id=ids[j],ex=(exes||[]).find(e=>String(e.id)===id||String(e.origId)===id);
+   const pauta=ftFichaEjercicio(cfg,sess,id);
+   const block=pauta?.protocolo==='rehabilitacion'?'rehab':pauta?.protocolo||bloqueRutina;
+   const semana=pauta?Math.max(1,Number(wk?.num)-(Number(pauta.inicio)||Number(cfg.bloqueInicio)||1)+1):bn;
+   if(pauta?.protocolo==='fuerza'&&semana>8)continue;
    const name=ex?.n||'Ejercicio '+(j+1),skip=omit?.[sess]?.[id]||{};
    const ofrecer=(clave,label)=>omisionesPendientes.push({id,clave,label});
    if(skip.all){evidence.push(name+' omitido');continue;}
@@ -2593,16 +2663,16 @@ function ftSessionAudit(user,wk,cfg,exes,sr,registro){
     else {pending.push(name+': falta Cumplí / No cumplí');ofrecer('all',name+' · no hice el ejercicio');}
     continue;
    }
-   if(block==='fuerza'&&j===0){
-    if(bn===1||bn===8){
-     const v=test[id]||{},reps=ftRepsPositivas(v.reps),ok=ftKgPositivo(v.kg)!==null&&reps!==null&&(bn!==1||reps>=3&&reps<=5);
+   if(block==='fuerza'&&(pauta||j===0)){
+    if(semana===1||semana===8){
+     const v=test[id]||{},reps=ftRepsPositivas(v.reps),ok=ftKgPositivo(v.kg)!==null&&reps!==null&&(semana!==1||reps>=3&&reps<=5);
      if(ok||skip.testSinDato)evidence.push(name+' test/retest');else {pending.push(name+': falta kg + reps del test/retest');ofrecer('all',name+' · no hice el ejercicio');ofrecer('testSinDato',name+' · hice el test/retest sin registrar');}
-    }else if(bn>=2&&bn<=7){
+    }else if(semana>=2&&semana<=7){
      if(fp[id]==='si'||fp[id]==='no')evidence.push(name+' protocolo');
      else {pending.push(name+': falta Cumplí / No cumplí del protocolo');ofrecer('all',name+' · no hice el ejercicio');}
     }
     // Back-off cuenta como dosis pautada en S1-S7 y necesita dato o ausencia explícita.
-    if(bn>=1&&bn<=7){
+    if(semana>=1&&semana<=7){
      if(skip.backoff)evidence.push(name+' back-off no realizado');
      else if(num(backoff[id]?.reps)||skip.backoffSinDato)evidence.push(name+' back-off');
      else {pending.push(name+': faltan reps o «No realicé back-off»');ofrecer('backoff',name+' · no hice el back-off');ofrecer('backoffSinDato',name+' · hice el back-off sin registrar');}
@@ -2610,7 +2680,7 @@ function ftSessionAudit(user,wk,cfg,exes,sr,registro){
     continue;
    }
    const reps=sr?.[sess]?.[id]||{},kgs=sk?.[sess]?.[id]||{};
-   const cnt=block==='fuerza'?(j<=2?2:1):n;
+   const cnt=pauta?.series??(block==='fuerza'?(j<=2?2:1):ftSeriesTrabajo(block,cfg?.series,bn));
    for(let k=1;k<=cnt;k++){
     const r=reps['r'+k],kg=kgs['k'+k];
     if(skip['r'+k]){evidence.push(name+' serie '+k+' omitida');continue;}
@@ -2625,6 +2695,7 @@ function ftSessionAudit(user,wk,cfg,exes,sr,registro){
     }
    }
   }
+  if(!pending.length&&!evidence.length)continue;
   const skipped=!!sessionNo[sess];
   // Nunca aceptar «No realicé sesión» si existe ejecución/omisión individual.
   const conflict=skipped&&evidence.length>0;
@@ -3233,20 +3304,20 @@ function App(){
   // Esto recupera un test S1 real que haya quedado persistido bajo una semana total incorrecta
   // (por ejemplo durante el bug de FechaInicio), sin mover ni reescribir historia.
   function rehydrateForceBlockReference(cfgNow,remoteRows){
-    if(!user||String(cfgNow?.bloque||'').toLowerCase()!=='fuerza')return false;
-    const bi=parseInt(cfgNow?.bloqueInicio)||1;
-    const principalBySess={};
-    ['A','B','C','D','E'].slice(0,parseInt(cfgNow?.num)||0).forEach(function(sess){
-      const flat=(cfgNow?.assign?.[sess]||[]).flat(Infinity);
-      if(flat.length)principalBySess[sess]=String(flat[0]);
+    if(!user||!cfgNow||!['fuerza','hibrido'].includes(cfgNow.bloque))return false;
+    const inicio=parseInt(cfgNow.bloqueInicio)||1;
+    const principales=['A','B','C','D','E'].slice(0,Number(cfgNow.num)).flatMap(sess=>{
+      const ids=(cfgNow.assign?.[sess]||[]).flat(Infinity).map(String);
+      const fuerza=cfgNow.bloque==='fuerza'?ids.slice(0,1):ids.filter(id=>ftFichaEjercicio(cfgNow,sess,id)?.protocolo==='fuerza');
+      return fuerza.map(exId=>({sess,exId,bi:Number(ftFichaEjercicio(cfgNow,sess,exId)?.inicio)||inicio}));
     });
+    if(!principales.length)return false;
     const normBlock=function(v){return String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');};
     const candidates=[];
     function addCandidate(d,sourceId){
       if(!d||typeof d!=='object')return;
       const r=d.rutina||{};
-      if(normBlock(r.bloque)!=='fuerza')return;
-      if((parseInt(r.bloqueInicio)||1)!==bi)return;
+      if(!['fuerza','hibrido'].includes(normBlock(r.bloque)))return;
       candidates.push({d,sourceId:String(sourceId||d.wi||''),semBloque:parseInt(r.semanaBloque)||0});
     }
     // 1) patrimonio local: snapshots y drafts, sin modificar ninguno.
@@ -3271,14 +3342,18 @@ function App(){
     // S1 explícita primero; después cualquier snapshot del mismo bloque que haya heredado la referencia.
     candidates.sort(function(a,b){return (a.semBloque===1?0:1)-(b.semBloque===1?0:1);});
     let changed=false;
-    Object.keys(principalBySess).forEach(function(sess){
-      const exId=principalBySess[sess];
+    principales.forEach(function({sess,exId,bi}){
       const refKey=`ase_${user}_rmRef_b${bi}_${sess}_${exId}`;
       const iniKey=`ase_${user}_forceInitial_b${bi}_${sess}_${exId}`;
       let hasRef=parseFloat(localStorage.getItem(refKey));
       let hasIni=null;try{hasIni=JSON.parse(localStorage.getItem(iniKey)||'null');}catch(_e){}
       if((hasRef>0)&&hasIni)return;
       for(const c of candidates){
+        const anterior=c.d.rutina;
+        const ficha=ftFichaEjercicio(anterior,sess,exId);
+        const eraPrincipal=anterior.bloque==='fuerza'&&String((anterior.assign?.[sess]||[]).flat(Infinity)[0])===exId;
+        if(!eraPrincipal&&ficha?.protocolo!=='fuerza')continue;
+        if((Number(ficha?.inicio)||Number(anterior.bloqueInicio)||1)!==bi)continue;
         const exec=c.d.exec||{};
         const refs=(exec.forceRefs&&exec.forceRefs[sess])||{};
         const initials=(exec.forceInitial&&exec.forceInitial[sess])||{};
@@ -3493,43 +3568,14 @@ function App(){
         if(!activo||!Array.isArray(rutinas)||!Array.isArray(versiones))return;
         const filaActual=rutinas.find(r=>id&&String(r.AsesoradoID)===id)||rutinas.find(nombre);
         const filas=versiones.filter(nombre).flatMap(v=>['AnteriorJSON','NuevaJSON'].map(k=>{try{return JSON.parse(v[k]||'{}');}catch(e){return{};}})).filter(r=>r.NumSesiones);
-        const filasCfg=[...filas,...(filaActual?[filaActual]:[])].map(convertirRutina);
+        const filasCfg=[...filas,...(filaActual?[filaActual]:[])].map(fila=>ftConvertirRutina(fila,exesRef.current));
         setRutinasPublicadas(filasCfg);
         const fila=ftElegirRutina(filasCfg,ftFechaPauta(new Date()));
         if(fila){
           setCfg(fila);localStorage.setItem(CFG_KEY(user),JSON.stringify(fila));
-          if(fila.bloque==='fuerza')get('drafts').then(rows=>{if(activo)rehydrateForceBlockReference(fila,rows||[]);}).catch(()=>{if(activo)rehydrateForceBlockReference(fila,[]);});
+          if(ftDuracionRutina(fila)===8)get('drafts').then(rows=>{if(activo)rehydrateForceBlockReference(fila,rows||[]);}).catch(()=>{if(activo)rehydrateForceBlockReference(fila,[]);});
         }
       }).catch(()=>{});
-    function convertirRutina(fila){
-          const num=Math.min(5,Math.max(1,parseInt(fila.NumSesiones)||3));
-          const assign={};
-          const norm2=n=>n.trim().toLowerCase().replace(/[áàä]/g,'a').replace(/[éèë]/g,'e').replace(/[íìï]/g,'i').replace(/[óòö]/g,'o').replace(/[úùü]/g,'u').replace(/ñ/g,'n');
-          ['A','B','C','D','E'].slice(0,num).forEach(s=>{
-            const nombres=String(fila['Sesion'+s]||'').split(',').map(n=>n.trim()).filter(Boolean);
-            const buscar=n=>exesRef.current.find(e=>norm2(e.n)===norm2(n))?.id??null;
-            assign[s]=nombres.map(nombre=>{
-              const directo=buscar(nombre);
-              if(directo!==null)return directo;
-              if(nombre.includes('+')){
-                const grupo=nombre.split('+').map(n=>buscar(n.trim()));
-                if(grupo.every(id=>id!==null))return grupo;
-              }
-              return null;
-            }).filter(v=>v!==null);
-          });
-          const hiitSess=['A','B','C','D','E'].slice(0,num).map(s=>{
-            const nom=String(fila['HIIT'+s]||'').trim();
-            if(!nom)return null;
-            return{id:s,nom,detalle:String(fila['HIIT'+s+'Detalle']||'').trim(),ritmo:String(fila['HIIT'+s+'Ritmo']||'').trim()};
-          }).filter(Boolean);
-          const normBloque=s=>{
-            const n=s.toLowerCase().trim().replace(/[áàä]/g,'a').replace(/[éèë]/g,'e').replace(/[íìï]/g,'i').replace(/[óòö]/g,'o').replace(/[úùü]/g,'u').replace(/ñ/g,'n');
-            const MAP={'rehabilitacion':'rehab','rehab':'rehab','progresion base':'base','progresionbase':'base','base':'base','intensidad':'intensidad','volumen':'volumen','fuerza':'fuerza'};
-            return MAP[n]||n;
-          };
-          return {num,assign,series:Math.min(4,Math.max(2,parseInt(fila.Series)||2)),bloque:normBloque(String(fila.Bloque||'volumen')),bloqueInicio:parseInt(fila.BloqueInicio)||1,hiit:hiitSess,pautaVersionId:String(fila.PautaVersionId||''),pautaVigenteDesde:ftFechaPauta(fila.PautaVigenteDesde)};
-    }
     // Asesorados + Diagnosticos → identidad/FechaInicio + NutriConfirmado canónico
     // NutriConfirmado vive en Diagnosticos y es configuración global, NO dato semanal.
     Promise.all([
@@ -3871,6 +3917,7 @@ function App(){
         num:cfg.num,
         assign:cfg.assign,
         hiit:cfg.hiit||[],
+        detalle:cfg.detalle||{},
         bloque:cfg.bloque,
         series:cfg.series,
         bloqueInicio:cfg.bloqueInicio,
@@ -3884,13 +3931,27 @@ function App(){
         try{execMeta.baseProto[sess]=JSON.parse(localStorage.getItem(`ase_${user}_baseProto_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         try{execMeta.forceProto[sess]=JSON.parse(localStorage.getItem(`ase_${user}_forceProto_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         const ids=(cfg?.assign?.[sess]||[]).flat(Infinity).map(String);
-        ids.forEach(function(id){const iv=localStorage.getItem(`ase_${user}_intensity_${wk.id}_${sess}_${id}`);if(iv){if(!execMeta.intensity[sess])execMeta.intensity[sess]={};execMeta.intensity[sess][id]=iv;}const rv=localStorage.getItem(`ase_${user}_rmRef_b${bloqueInicioSave}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRef_${sess}_${id}`);if(rv){if(!execMeta.forceRefs[sess])execMeta.forceRefs[sess]={};execMeta.forceRefs[sess][id]=rv;}const rfv=localStorage.getItem(`ase_${user}_rmRefFinal_b${bloqueInicioSave}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRefFinal_${sess}_${id}`);if(rfv){if(!execMeta.forceFinalRefs[sess])execMeta.forceFinalRefs[sess]={};execMeta.forceFinalRefs[sess][id]=rfv;}try{const fi=JSON.parse(localStorage.getItem(`ase_${user}_forceInitial_b${bloqueInicioSave}_${sess}_${id}`)||'null');if(fi){if(!execMeta.forceInitial[sess])execMeta.forceInitial[sess]={};execMeta.forceInitial[sess][id]=fi;}}catch(_e){}});
+        ids.forEach(function(id){const inicio=Number(ftFichaEjercicio(cfg,sess,id)?.inicio)||bloqueInicioSave;const iv=localStorage.getItem(`ase_${user}_intensity_${wk.id}_${sess}_${id}`);if(iv){if(!execMeta.intensity[sess])execMeta.intensity[sess]={};execMeta.intensity[sess][id]=iv;}const rv=localStorage.getItem(`ase_${user}_rmRef_b${inicio}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRef_${sess}_${id}`);if(rv){if(!execMeta.forceRefs[sess])execMeta.forceRefs[sess]={};execMeta.forceRefs[sess][id]=rv;}const rfv=localStorage.getItem(`ase_${user}_rmRefFinal_b${inicio}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRefFinal_${sess}_${id}`);if(rfv){if(!execMeta.forceFinalRefs[sess])execMeta.forceFinalRefs[sess]={};execMeta.forceFinalRefs[sess][id]=rfv;}try{const fi=JSON.parse(localStorage.getItem(`ase_${user}_forceInitial_b${inicio}_${sess}_${id}`)||'null');if(fi){if(!execMeta.forceInitial[sess])execMeta.forceInitial[sess]={};execMeta.forceInitial[sess][id]=fi;}}catch(_e){}});
         try{execMeta.forceTests[sess]=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         try{execMeta.forceBackoff[sess]=JSON.parse(localStorage.getItem(`ase_${user}_forceBackoff_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
       });
-      if(bloqueSave==='base'||bloqueSave==='rehab')Object.entries(execMeta.baseProto).forEach(function(entry){const sess=entry[0],bp=entry[1]||{};Object.keys(bp).forEach(function(id){if((bp[id]!=='si'&&bp[id]!=='no')||execMeta.omitSeries?.[sess]?.[id]?.all)return;const kg=sessionKg?.[sess]?.[id]??sessionKg?.[sess]?.[parseInt(id)];if(parseFloat(kg)>0){if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=parseFloat(kg);if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=parseFloat(kg);}});});
+      if(['base','rehab','hibrido'].includes(bloqueSave))Object.entries(execMeta.baseProto).forEach(function(entry){const sess=entry[0],bp=entry[1]||{};Object.keys(bp).forEach(function(id){if((bp[id]!=='si'&&bp[id]!=='no')||execMeta.omitSeries?.[sess]?.[id]?.all)return;const kg=sessionKg?.[sess]?.[id]??sessionKg?.[sess]?.[parseInt(id)];if(parseFloat(kg)>0){if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=parseFloat(kg);if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=parseFloat(kg);}});});
       // Fuerza S2–S7: cumplimiento del principal = ejecución real del kg pautado por e1RM.
-      if(bloqueSave==='fuerza'&&semanaBloqueSave>=2&&semanaBloqueSave<=7){const pp=fuerzaProtocolosSave[semanaBloqueSave];Object.entries(execMeta.forceProto||{}).forEach(function(entry){const sess=entry[0],fp=entry[1]||{};const ids=(cfg?.assign?.[sess]||[]).flat(Infinity).map(String);const id=ids[0];if(!id||!(fp[id]==='si'||fp[id]==='no'))return;const rv=localStorage.getItem(`ase_${user}_rmRef_b${bloqueInicioSave}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRef_${sess}_${id}`);const rm=parseFloat(rv)||0;if(rm>0&&pp&&pp.pct){const kgp=Math.round((rm*pp.pct)/2.5)*2.5;if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=kgp;if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=kgp;}});}
+      for(const [sess,registros] of Object.entries(execMeta.forceProto)){
+        const ids=(cfg.assign?.[sess]||[]).flat(Infinity).map(String);
+        const fuerza=bloqueSave==='fuerza'?ids.slice(0,1):ids.filter(id=>ftFichaEjercicio(cfg,sess,id)?.protocolo==='fuerza');
+        for(const id of fuerza){
+          if(registros[id]!=='si')continue;
+          const inicio=Number(ftFichaEjercicio(cfg,sess,id)?.inicio)||bloqueInicioSave;
+          const semana=(Number(wk.num)||1)-inicio+1;
+          const pct=fuerzaProtocolosSave[semana]?.pct;
+          const rm=Number(execMeta.forceRefs?.[sess]?.[id]);
+          if(!(rm>0)||!pct)continue;
+          const kg=Math.round((rm*pct)/2.5)*2.5;
+          (skUsed[sess]||={})[id]=kg;
+          (usedSK[sess]||={})[id]=kg;
+        }
+      }
       // T4/T6 BLINDADO: Guardar progreso nunca puede achicar el patrimonio de una semana.
       // El estado vivo manda cuando tiene dato; Snapshot/Draft previos completan cualquier hueco.
       // Un campo vacío NO borra ejecución previamente guardada.
@@ -3961,6 +4022,10 @@ function App(){
               var bp={};try{bp=JSON.parse(localStorage.getItem(`ase_${user}_baseProto_${wk.id}_${sess}`)||'{}');}catch(e){}
               return Object.entries(bp||{}).some(([id,v])=>!execMeta.omitSeries?.[sess]?.[id]?.all&&(v==='si'||v==='no'));
             }
+            const baseHibrida=b==='hibrido'&&Object.entries(execMeta.baseProto?.[sess]||{}).some(([id,v])=>{
+              const p=ftFichaEjercicio(cfg,sess,id);
+              return ['base','rehabilitacion'].includes(p?.protocolo)&&!execMeta.omitSeries?.[sess]?.[id]?.all&&['si','no'].includes(v);
+            });
             var srSess=curSR[sess]||{};
             // Sesión registrada = ejecución real, nunca carga precargada sola.
             // En bloques con registro libre exigimos al menos un ejercicio con reps + kg usado.
@@ -3978,10 +4043,10 @@ function App(){
             // Fuerza S1/S8: un test/retest válido también es ejecución real.
             var forceTest=false;try{var ft=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${wk.id}_${sess}`)||'{}');forceTest=Object.values(ft||{}).some(function(v){return parseFloat(v&&v.kg)>0&&parseInt(v&&v.reps)>0;});}catch(e){}
             // Fuerza S2–S7: Cumplí/No cumplí del principal también demuestra ejecución.
-            var forceProtoDone=false;if(b==='fuerza'){try{var fp=JSON.parse(localStorage.getItem(`ase_${user}_forceProto_${wk.id}_${sess}`)||'{}');forceProtoDone=Object.values(fp||{}).some(function(v){return v==='si'||v==='no';});}catch(e){}}
+            var forceProtoDone=false;if(b==='fuerza'||b==='hibrido'){try{var fp=JSON.parse(localStorage.getItem(`ase_${user}_forceProto_${wk.id}_${sess}`)||'{}');forceProtoDone=Object.values(fp||{}).some(function(v){return v==='si'||v==='no';});}catch(e){}}
             // Intensidad: la técnica registrada sigue siendo metadata de ejecución válida según la lógica cerrada.
             var intensity=false;try{for(var ii=0;ii<localStorage.length;ii++){var ik=localStorage.key(ii)||'';if(ik.indexOf(`ase_${user}_intensity_${wk.id}_${sess}_`)===0&&localStorage.getItem(ik)){intensity=true;break;}}}catch(e){}
-            return hasKgReps||!!forceTest||forceProtoDone||(b==='intensidad'&&intensity);
+            return baseHibrida||hasKgReps||!!forceTest||forceProtoDone||(b==='intensidad'&&intensity);
           }).length,
           medidoPeso:pp!=='—'?'si':(hab.noMediPeso?'no':''),
           medidoCintura:pc!=='—'?'si':(hab.noMediCintura?'no':''),
@@ -4171,7 +4236,7 @@ function App(){
         });
       });
       var justSaved={};try{justSaved=JSON.parse(localStorage.getItem(SK(wk.id,user))||'{}')||{};}catch(e){}
-      var draftBk={wi:wk.id,wl:wk.label,seriesKg:justSaved.seriesKg||ftReadKgSeries(user,wk.id),sr:justSaved.sr||sessionReps,n:justSaved.n||nut,h:justSaved.h||hab,hiit:justSaved.hiit||hiitData,sk:justSaved.sk||execKg,skUsed:justSaved.skUsed||execKg,e:justSaved.e||exes,rutina:justSaved.rutina||{num:cfg.num,assign:cfg.assign,bloque:cfg.bloque,series:cfg.series,bloqueInicio:cfg.bloqueInicio,semanaBloque:Math.max(1,(parseInt(wk.num)||1)-(parseInt(cfg.bloqueInicio)||1)+1)},exec:justSaved.exec||{}};
+      var draftBk={wi:wk.id,wl:wk.label,seriesKg:justSaved.seriesKg||ftReadKgSeries(user,wk.id),sr:justSaved.sr||sessionReps,n:justSaved.n||nut,h:justSaved.h||hab,hiit:justSaved.hiit||hiitData,sk:justSaved.sk||execKg,skUsed:justSaved.skUsed||execKg,e:justSaved.e||exes,rutina:justSaved.rutina||{num:cfg.num,assign:cfg.assign,detalle:cfg.detalle||{},bloque:cfg.bloque,series:cfg.series,bloqueInicio:cfg.bloqueInicio,semanaBloque:Math.max(1,(parseInt(wk.num)||1)-(parseInt(cfg.bloqueInicio)||1)+1)},exec:justSaved.exec||{}};
       const respuesta=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'draft',user:user,asesoradoId:localStorage.getItem(`ase_${user}_asesoradoId`)||'',wi:wk.id,draft:draftBk})});
       const estado=await respuesta.json();
       if(!estado.ok)throw Error(estado.error||'No se confirmó el respaldo');
@@ -4187,7 +4252,7 @@ function App(){
     const marker=`ase_${user}_baseProgressApplied_sem_${targetNum}`;
     if(localStorage.getItem(marker))return;
     let cfgNow=null;try{cfgNow=JSON.parse(localStorage.getItem(CFG_KEY(user))||'null');}catch(e){}
-    if(!cfgNow||String(cfgNow.bloque||'').toLowerCase()!=='base')return;
+    if(!cfgNow||!['base','hibrido'].includes(cfgNow.bloque))return;
     const targetId=`sem_${targetNum}`;
     // Si la semana destino ya tiene ejecución propia, no tocar su carga.
     if(localStorage.getItem(SK(targetId,user))||localStorage.getItem(`ase_${user}_draft_${targetId}`)){localStorage.setItem(marker,'1');return;}
@@ -4200,6 +4265,7 @@ function App(){
       const ids=(cfgNow.assign?.[sess]||[]).flat(Infinity);
       ids.forEach(function(rawId){
         const id=String(rawId);
+        if(cfgNow.bloque==='hibrido'&&ftFichaEjercicio(cfgNow,sess,id)?.protocolo!=='base')return;
         const estado=bp[id]||bp[parseInt(id)]||'';
         if(estado!=='si'&&estado!=='no')return;
         const prevMap=(prev.skUsed&&prev.skUsed[sess])||(prev.sk&&prev.sk[sess])||{};
@@ -4220,7 +4286,7 @@ function App(){
     let cfgNow=null;try{cfgNow=JSON.parse(localStorage.getItem(CFG_KEY(user))||'null');}catch(e){}
     if(!cfgNow)return;
     const b=String(cfgNow.bloque||'').toLowerCase();
-    if(b!=='volumen'&&b!=='fuerza')return;
+    if(!['volumen','fuerza','hibrido'].includes(b))return;
     const marker=`ase_${user}_performanceProgressApplied_${b}_sem_${targetNum}`;
     if(localStorage.getItem(marker))return;
     const targetId=`sem_${targetNum}`;
@@ -4232,6 +4298,7 @@ function App(){
     ['A','B','C','D','E'].slice(0,parseInt(cfgNow.num)||0).forEach(function(sess){
       const flat=(cfgNow.assign?.[sess]||[]).flat(Infinity).map(String);
       flat.forEach(function(id,idx){
+        if(b==='hibrido'&&ftFichaEjercicio(cfgNow,sess,id)?.protocolo!=='volumen')return;
         if(b==='fuerza'&&idx===0)return; // principal por protocolo e1RM
         let prev=null;
         for(const pid of prevIds){
@@ -4318,7 +4385,7 @@ function App(){
     // Partimos del estado vivo y completamos huecos con el Draft previo y el Snapshot guardado.
     // NUNCA convierte sessKg (carga vigente) en skUsed (ejecución).
     var mergedSR=mergeMissingTree(mergeMissingTree(sessionReps||{},prevDraft.sr||{}),savedExec.sr||{});
-    var draft={wi:wk.id,wl:wk.label,seriesKg:mergeMissingTree(ftReadKgSeries(user,wk.id),prevDraft.seriesKg||{}),sr:mergedSR,n:nut,h:hab,hiit:hiitData,sk:savedExec.sk||prevDraft.sk||{},skUsed:savedExec.skUsed||prevDraft.skUsed||{},e:(savedExec.e&&savedExec.e.length)?savedExec.e:((prevDraft.e&&prevDraft.e.length)?prevDraft.e:exes),rutina:savedExec.rutina||prevDraft.rutina||{num:cfg.num,assign:cfg.assign,bloque:cfg.bloque,series:cfg.series,bloqueInicio:cfg.bloqueInicio},exec:savedExec.exec||prevDraft.exec||{}};
+    var draft={wi:wk.id,wl:wk.label,seriesKg:mergeMissingTree(ftReadKgSeries(user,wk.id),prevDraft.seriesKg||{}),sr:mergedSR,n:nut,h:hab,hiit:hiitData,sk:savedExec.sk||prevDraft.sk||{},skUsed:savedExec.skUsed||prevDraft.skUsed||{},e:(savedExec.e&&savedExec.e.length)?savedExec.e:((prevDraft.e&&prevDraft.e.length)?prevDraft.e:exes),rutina:savedExec.rutina||prevDraft.rutina||{num:cfg.num,assign:cfg.assign,detalle:cfg.detalle||{},bloque:cfg.bloque,series:cfg.series,bloqueInicio:cfg.bloqueInicio},exec:savedExec.exec||prevDraft.exec||{}};
     if(!_ftSafeSetItem('ase_'+user+'_draft_'+wk.id,JSON.stringify(draft),user)){setSaveErrors(['El almacenamiento local del teléfono está lleno. Limpié backups redundantes pero todavía no hay espacio suficiente. No se borró tu historial.']);return;}
   },[sessionReps,nut,hab,hiitData,user,wk.id]);
 
@@ -4495,13 +4562,13 @@ function App(){
 
   function Dashboard(){
     const cfg=cfgSemana;
-    const _blockMap={'rehabilitacion':'rehab','rehab':'rehab','progresion base':'base','progresionbase':'base','base':'base','intensidad':'intensidad','volumen':'volumen','fuerza':'fuerza'};
+    const _blockMap={hibrido:'hibrido','rehabilitacion':'rehab','rehab':'rehab','progresion base':'base','progresionbase':'base','base':'base','intensidad':'intensidad','volumen':'volumen','fuerza':'fuerza'};
     const _rawBlock=String(cfg?.bloque||'base').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
     const bloque=_blockMap[_rawBlock]||'base';
-    const info=BLOQUE_INFO[bloque]||BLOQUE_INFO.base;
+    const info=bloque==='hibrido'?{titulo:'Híbrido',texto:'Seguí las series y el protocolo de cada ejercicio.'}:BLOQUE_INFO[bloque]||BLOQUE_INFO.base;
     const inicio=parseInt(cfg?.bloqueInicio)||1;
     const semBloque=Math.max(1,(wk.num||1)-inicio+1);
-    const dur=bloque==='fuerza'?8:6;
+    const dur=ftDuracionRutina(cfg);
     let weeks=[];
     try{
       const ids=JSON.parse(localStorage.getItem(HK(user))||'[]');
@@ -4523,7 +4590,7 @@ function App(){
         h('div',{style:{fontSize:'18px',fontWeight:'900',marginTop:'4px'}},info.titulo+' · Semana '+semBloque+'/'+dur),
         h('div',{style:{fontSize:'12px',lineHeight:'1.55',color:'rgba(255,255,255,.78)',marginTop:'7px'}},semBloque>dur?'Bloque finalizado, esperando planificación.':info.texto),
         h('div',{style:{marginTop:'10px',paddingTop:'9px',borderTop:'1px solid rgba(255,255,255,.12)',fontSize:'11px',color:'rgba(255,255,255,.55)'}},
-          bloque==='fuerza'?'No es foco: llevar el ejercicio principal al fallo ni improvisar cargas fuera del protocolo.':
+          bloque==='hibrido'?'Las series se ajustan desde Coach.':bloque==='fuerza'?'No es foco: llevar el ejercicio principal al fallo ni improvisar cargas fuera del protocolo.':
           bloque==='base'?'No es foco: perseguir e1RM, fallo o sumar volumen por tu cuenta.':
           bloque==='rehab'?'No es foco: progresar carga automáticamente.':
           bloque==='volumen'?'No es foco: sumar series fuera de la progresión 2-2-3-3-4-4.':
