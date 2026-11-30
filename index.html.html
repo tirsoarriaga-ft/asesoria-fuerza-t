@@ -1096,7 +1096,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     const p=protoActual(ex);
     if(p&&getForceProto(ex)==='si'){
       const kg=kgPrincipal(ex);
-      if(kg>0)for(let i=1;i<=(pautaEjercicio(ex)?.series??p.series);i++)out.push({kg,reps:p.reps,serie:i,tipo:'protocolo confirmado'});
+      if(kg>0)for(let i=1;i<=p.series;i++)out.push({kg,reps:p.reps,serie:i,tipo:'protocolo confirmado'});
     }
     if(semana>=1&&semana<=7){
       const back=forceBackoff?.[ex.id]||forceBackoff?.[String(ex.id)]||{};
@@ -1665,14 +1665,14 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   const nKg=ex=>{
     const bloque=bloqueDe(ex);
     const curKg=bloque==='base'?ftKgPositivo(getKg(ex)):explicitaKg(activeSess,ex.id,1);if(!curKg)return null;
-    if(bloque==='base')return baseProto[ex.id]==='si'?rKg(curKg*1.05):null;
+    if(bloque==='base')return (pautaEjercicio(ex)?baseProto[ex.id]==='buena_tecnica':baseProto[ex.id]==='si')?rKg(curKg*1.05):null;
     if(bloque==='rehab')return null;
     if(bloque==='fuerza'){
       if(rolFuerza(ex)==='principal')return null;
       const r1f=ftRepsPositivas(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
       return r1f>=ex.hi?rKg(curKg*1.05):null;
     }
-    if(!canIncreaseKg(ex)&&!(pautaEjercicio(ex)&&bloque==='volumen'))return null;
+    if(!canIncreaseKg(ex))return null;
     const r1=ftRepsPositivas(sessionReps?.[activeSess]?.[ex.id]?.r1)||0;
     return r1>=ex.hi?rKg(curKg*1.05):null;
   };
@@ -1689,11 +1689,16 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     const sugerido=Math.floor((kg*fraccion+1e-9)*2)/2;
     return sugerido>0&&sugerido<kg?sugerido:null;
   };
-  const doSaveKg=(ex,val)=>{
+  const doSaveKg=(ex,val,campo)=>{
     if(isViewingPast||isViewingFuture)return;
     const texto=String(val??'').trim(),kg=ftKgPositivo(texto);
     if(texto&&kg===null){setEntrenoError('Ingresá una carga válida en kg.');return;}
     if(kg===ftKgPositivo(getKg(ex))){setEntrenoError('');return;}
+    if(bloque==='hibrido'&&bloqueDe(ex)==='rehab'&&!ftPuedeSubirRehab(hist,wk.num,activeSess,ex.id,kg)){
+      if(campo)campo.value=getKg(ex)||'';
+      setEntrenoError('Para subir la carga, la exposición anterior debe estar confirmada sin dolor.');
+      return;
+    }
     const newSK={...sessionKg,[activeSess]:{...(sessionKg?.[activeSess]||{})}};
     // Una celda vacía explícita impide que reaparezca la carga anterior al borrar.
     newSK[activeSess][ex.id]=kg??'';
@@ -2019,6 +2024,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
             const esDia1Fuerza=bloque==='fuerza'&&semEnBloque===1;
             const esRetestFuerza=bloque==='fuerza'&&semEnBloque===8;
             const fuerzaCerrada=bloque==='fuerza'&&semEnBloque>8;
+            const confirmacion=pauta&&bloque==='base'?'buena_tecnica':pauta&&bloque==='rehab'?'sin_dolor':'si';
+            const confirmacionTexto=confirmacion==='buena_tecnica'?'Cumplí con buena técnica':confirmacion==='sin_dolor'?'Cumplí sin dolor':'Cumplí';
             const nk=nKg(ex),to=tut===ex.id,prev=prevBestSet(ex);
             const kgPautado=ftKgPositivo(getKg(ex));
             const kgAprox=explicitaKg(activeSess,ex.id,1)||kgPautado;
@@ -2134,7 +2141,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                   ),
                   h('div',{style:{marginBottom:'8px',background:'#F3E8FF',border:'1px solid #D8B4FE',borderRadius:'8px',padding:'10px'}},
                     h('div',{style:{fontSize:'12px',fontWeight:'800',color:'#7E22CE'}},'TRABAJO PRINCIPAL · Semana '+semEnBloque),
-                    h('div',{style:{fontSize:'14px',color:'#6B21A8',marginTop:'4px',fontWeight:'900'}},(pauta?.series??p.series)+' × '+p.reps+' · '+p.pct+'% · '+(mainKg||'—')+' kg'),
+                    h('div',{style:{fontSize:'14px',color:'#6B21A8',marginTop:'4px',fontWeight:'900'}},p.series+' × '+p.reps+' · '+p.pct+'% · '+(mainKg||'—')+' kg'),
                     h('div',{style:{fontSize:'11px',color:'#7E22CE',marginTop:'5px',fontWeight:'700'}},'No modificar series, reps ni kg.'),
                     !ref&&h('div',{style:{fontSize:'11px',color:'#9A3412',marginTop:'6px',fontWeight:'700'}},'Falta realizar o registrar el test de Semana 1. Sin ese e1RM no se calcula el protocolo.'),
                     ref>0&&semEnBloque>=2&&semEnBloque<=7&&h('div',{style:{marginTop:'10px',paddingTop:'9px',borderTop:'1px solid #D8B4FE'}},
@@ -2159,7 +2166,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                 'Carga de trabajo (kg)',
                 h('input',{key:`carga-${wk.id}-${activeSess}-${ex.id}-${kgPautado??''}`,
                   type:'text',inputMode:'decimal',defaultValue:kgPautado??'',placeholder:'Ej. 22,5',
-                  onBlur:e=>doSaveKg(ex,e.target.value),onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}},
+                  onBlur:e=>doSaveKg(ex,e.target.value,e.currentTarget),onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}},
                   style:{...inp,display:'block',marginTop:'5px',maxWidth:'150px'}})),
               entrenoError&&h('div',{role:'status',style:{color:'#FBBF9B',fontSize:'11px'}},entrenoError),
               // La orientación de calibración acompaña el campo de carga.
@@ -2182,7 +2189,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
               (bloque==='fuerza'&&rolFuerza(ex)==='principal')?null:
               (bloque==='base'||bloque==='rehab')
                 ?h('div',{style:{marginBottom:'10px',background:'#F5F5F5',border:'1px solid #E5E7EB',borderRadius:'8px',padding:'10px 12px',textAlign:'center'}},
-                    h('div',{style:{fontSize:'15px',fontWeight:'900',color:'#333'}},(pauta?.series??3)+' series efectivas de '+Math.round((ex.low+ex.hi)/2)+' reps'),
+                    h('div',{style:{fontSize:'15px',fontWeight:'900',color:'#333'}},'3 series efectivas de '+Math.round((ex.low+ex.hi)/2)+' reps'),
                     h('div',{style:{fontSize:'10px',color:'#888',marginTop:'3px'}},'Carga pautada: '+(getKg(ex)||'—')+' kg')
                   )
                 :h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px',marginBottom:nk?'10px':'0'}},
@@ -2217,14 +2224,14 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                   })
                 ),
               (bloque==='base'||bloque==='rehab')&&getKg(ex)>0&&h('div',{style:{marginTop:'10px',background:'#FFF7ED',border:'1px solid #FED7AA',borderRadius:'8px',padding:'10px'}},
-                h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#9A3412',marginBottom:'8px'}},'¿Completaste las series y repeticiones indicadas con la carga pautada?'),
+                h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#9A3412',marginBottom:'8px'}},confirmacion==='buena_tecnica'?'¿Completaste el protocolo con buena técnica?':confirmacion==='sin_dolor'?'¿Completaste el protocolo sin dolor?':'¿Completaste las series y repeticiones indicadas con la carga pautada?'),
                 h('div',{style:{display:'flex',gap:'8px'}},
-                  h('button',{onClick:()=>toggleBaseProto(ex.id,'si'),disabled:isViewingPast&&!correcting,style:{flex:1,padding:'8px',borderRadius:'8px',border:'1px solid '+(getBaseProto(ex.id)==='si'?G:'rgba(0,0,0,0.12)'),background:getBaseProto(ex.id)==='si'?G:'#fff',color:getBaseProto(ex.id)==='si'?'#fff':'#666',fontWeight:'700',cursor:(isViewingPast&&!correcting)?'default':'pointer',opacity:(isViewingPast&&!correcting)?0.6:1}},'Cumplí'),
+                  h('button',{onClick:()=>toggleBaseProto(ex.id,confirmacion),disabled:isViewingPast&&!correcting,style:{flex:1,padding:'8px',borderRadius:'8px',border:'1px solid '+(getBaseProto(ex.id)===confirmacion?G:'rgba(0,0,0,0.12)'),background:getBaseProto(ex.id)===confirmacion?G:'#fff',color:getBaseProto(ex.id)===confirmacion?'#fff':'#666',fontWeight:'700',cursor:(isViewingPast&&!correcting)?'default':'pointer',opacity:(isViewingPast&&!correcting)?0.6:1}},confirmacionTexto),
                   h('button',{onClick:()=>toggleBaseProto(ex.id,'no'),disabled:isViewingPast&&!correcting,style:{flex:1,padding:'8px',borderRadius:'8px',border:'1px solid '+(getBaseProto(ex.id)==='no'?R:'rgba(0,0,0,0.12)'),background:getBaseProto(ex.id)==='no'?'#FEF2F2':'#fff',color:getBaseProto(ex.id)==='no'?R:'#666',fontWeight:'700',cursor:(isViewingPast&&!correcting)?'default':'pointer',opacity:(isViewingPast&&!correcting)?0.6:1}},'No cumplí')
                 ),
-                bloque==='base'&&getBaseProto(ex.id)==='si'&&h('div',{style:{marginTop:'8px',fontSize:'12px',color:G,fontWeight:'700'}},'Próxima exposición: ↑ '+rKg(getKg(ex)*1.05)+' kg'),
+                bloque==='base'&&getBaseProto(ex.id)===confirmacion&&h('div',{style:{marginTop:'8px',fontSize:'12px',color:G,fontWeight:'700'}},'Próxima exposición: ↑ '+rKg(getKg(ex)*1.05)+' kg'),
                 bloque==='base'&&getBaseProto(ex.id)==='no'&&h('div',{style:{marginTop:'8px',fontSize:'12px',color:'#666',fontWeight:'600'}},'Próxima exposición: mantené '+getKg(ex)+' kg'),
-                bloque==='rehab'&&getBaseProto(ex.id)&&h('div',{style:{marginTop:'8px',fontSize:'12px',color:'#666',fontWeight:'600'}},'Registro guardado. En Rehabilitación la carga no progresa automáticamente.')
+                bloque==='rehab'&&getBaseProto(ex.id)&&h('div',{style:{marginTop:'8px',fontSize:'12px',color:'#666',fontWeight:'600'}},pauta&&getBaseProto(ex.id)==='sin_dolor'?'Registro guardado. En la próxima exposición podés ingresar la carga que indique tu coach.':'Registro guardado. Mantené la carga pautada.')
               ),
               bloque==='intensidad'&&h('div',{style:{marginTop:'10px',background:'#EBF4FF',border:'1px solid rgba(55,138,221,0.2)',borderRadius:'10px',padding:'10px'}},
                 h('div',{style:{fontSize:'12px',fontWeight:'800',color:B,marginBottom:'7px'}},'Técnica de intensificación'),
@@ -2622,12 +2629,26 @@ function ftConvertirRutina(fila,ejercicios){
 function ftFichaEjercicio(cfg,sesion,id){
  return cfg?.bloque==='hibrido'?cfg.detalle?.[sesion]?.[String(id)]||null:null;
 }
+function ftPuedeSubirRehab(hist,semana,sesion,id,kg){
+ if(!kg)return true;
+ let ultima=null;
+ for(const registro of hist||[]){
+   const n=Number(String(registro.wi||registro.id||'').replace('sem_',''));
+   const carga=ftKgPositivo(registro.skUsed?.[sesion]?.[id]??registro.sk?.[sesion]?.[id]);
+   const rutina=registro.rutina;
+   const rehab=rutina?.bloque==='rehab'||rutina?.bloque==='rehabilitacion'||ftFichaEjercicio(rutina,sesion,id)?.protocolo==='rehabilitacion';
+   if(rehab&&carga&&n>0&&n<semana&&(!ultima||n>ultima.n)){
+     ultima={n,carga,respuesta:registro.exec?.baseProto?.[sesion]?.[id]};
+   }
+ }
+ return !ultima||kg<=ultima.carga||ultima.respuesta==='sin_dolor';
+}
 function ftDuracionRutina(cfg){
- if(cfg?.bloque==='fuerza')return 8;
- if(cfg?.bloque!=='hibrido')return 6;
- const inicio=Number(cfg.bloqueInicio)||1;
- const fuerza=Object.values(cfg.detalle||{}).flatMap(s=>Object.values(s).filter(e=>e.protocolo==='fuerza'));
- return Math.max(6,...fuerza.map(e=>8+Math.max(0,(Number(e.inicio)||inicio)-inicio)));
+ if(cfg?.bloque==='hibrido')return Infinity;
+ return cfg?.bloque==='fuerza'?8:6;
+}
+function ftRespuestaBaseValida(respuesta){
+ return ['si','no','buena_tecnica','sin_dolor'].includes(respuesta);
 }
 function ftSessionAudit(user,wk,cfg,exes,sr,registro){
  const wkId=wk&&wk.id||'';
@@ -2659,7 +2680,7 @@ function ftSessionAudit(user,wk,cfg,exes,sr,registro){
    const ofrecer=(clave,label)=>omisionesPendientes.push({id,clave,label});
    if(skip.all){evidence.push(name+' omitido');continue;}
    if(block==='base'||block==='rehab'){
-    if(bp[id]==='si'||bp[id]==='no')evidence.push(name+' protocolo');
+    if(ftRespuestaBaseValida(bp[id]))evidence.push(name+' protocolo');
     else {pending.push(name+': falta Cumplí / No cumplí');ofrecer('all',name+' · no hice el ejercicio');}
     continue;
    }
@@ -3573,7 +3594,7 @@ function App(){
         const fila=ftElegirRutina(filasCfg,ftFechaPauta(new Date()));
         if(fila){
           setCfg(fila);localStorage.setItem(CFG_KEY(user),JSON.stringify(fila));
-          if(ftDuracionRutina(fila)===8)get('drafts').then(rows=>{if(activo)rehydrateForceBlockReference(fila,rows||[]);}).catch(()=>{if(activo)rehydrateForceBlockReference(fila,[]);});
+          if(['fuerza','hibrido'].includes(fila.bloque))get('drafts').then(rows=>{if(activo)rehydrateForceBlockReference(fila,rows||[]);}).catch(()=>{if(activo)rehydrateForceBlockReference(fila,[]);});
         }
       }).catch(()=>{});
     // Asesorados + Diagnosticos → identidad/FechaInicio + NutriConfirmado canónico
@@ -3935,7 +3956,7 @@ function App(){
         try{execMeta.forceTests[sess]=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         try{execMeta.forceBackoff[sess]=JSON.parse(localStorage.getItem(`ase_${user}_forceBackoff_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
       });
-      if(['base','rehab','hibrido'].includes(bloqueSave))Object.entries(execMeta.baseProto).forEach(function(entry){const sess=entry[0],bp=entry[1]||{};Object.keys(bp).forEach(function(id){if((bp[id]!=='si'&&bp[id]!=='no')||execMeta.omitSeries?.[sess]?.[id]?.all)return;const kg=sessionKg?.[sess]?.[id]??sessionKg?.[sess]?.[parseInt(id)];if(parseFloat(kg)>0){if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=parseFloat(kg);if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=parseFloat(kg);}});});
+      if(['base','rehab','hibrido'].includes(bloqueSave))Object.entries(execMeta.baseProto).forEach(function(entry){const sess=entry[0],bp=entry[1]||{};Object.keys(bp).forEach(function(id){if(!ftRespuestaBaseValida(bp[id])||execMeta.omitSeries?.[sess]?.[id]?.all)return;const kg=sessionKg?.[sess]?.[id]??sessionKg?.[sess]?.[parseInt(id)];if(parseFloat(kg)>0){if(!skUsed[sess])skUsed[sess]={};skUsed[sess][id]=parseFloat(kg);if(!usedSK[sess])usedSK[sess]={};usedSK[sess][id]=parseFloat(kg);}});});
       // Fuerza S2–S7: cumplimiento del principal = ejecución real del kg pautado por e1RM.
       for(const [sess,registros] of Object.entries(execMeta.forceProto)){
         const ids=(cfg.assign?.[sess]||[]).flat(Infinity).map(String);
@@ -4024,7 +4045,7 @@ function App(){
             }
             const baseHibrida=b==='hibrido'&&Object.entries(execMeta.baseProto?.[sess]||{}).some(([id,v])=>{
               const p=ftFichaEjercicio(cfg,sess,id);
-              return ['base','rehabilitacion'].includes(p?.protocolo)&&!execMeta.omitSeries?.[sess]?.[id]?.all&&['si','no'].includes(v);
+              return ['base','rehabilitacion'].includes(p?.protocolo)&&!execMeta.omitSeries?.[sess]?.[id]?.all&&ftRespuestaBaseValida(v);
             });
             var srSess=curSR[sess]||{};
             // Sesión registrada = ejecución real, nunca carga precargada sola.
@@ -4266,13 +4287,16 @@ function App(){
       ids.forEach(function(rawId){
         const id=String(rawId);
         if(cfgNow.bloque==='hibrido'&&ftFichaEjercicio(cfgNow,sess,id)?.protocolo!=='base')return;
-        const estado=bp[id]||bp[parseInt(id)]||'';
-        if(estado!=='si'&&estado!=='no')return;
+        const estado=bp[id]||prev.exec?.baseProto?.[sess]?.[id]||'';
+        if(!ftRespuestaBaseValida(estado)||prev.exec?.sessionNotDone?.[sess]||prev.exec?.omitSeries?.[sess]?.[id]?.all)return;
+        const previa=ftFichaEjercicio(prev.rutina,sess,id);
+        const actual=ftFichaEjercicio(cfgNow,sess,id);
+        const puedeSubir=actual?estado==='buena_tecnica'&&previa?.protocolo==='base'&&Number(previa.inicio)===Number(actual.inicio):estado==='si';
         const prevMap=(prev.skUsed&&prev.skUsed[sess])||(prev.sk&&prev.sk[sess])||{};
         const kg=parseFloat(prevMap[id]||prevMap[parseInt(id)]||0);
         if(!(kg>0))return;
         if(!nextKg[sess])nextKg[sess]={};
-        nextKg[sess][parseInt(id)]=estado==='si'?rKg(kg*1.05):kg;
+        nextKg[sess][parseInt(id)]=puedeSubir?rKg(kg*1.05):kg;
         changed=true;
       });
     });
@@ -4286,7 +4310,7 @@ function App(){
     let cfgNow=null;try{cfgNow=JSON.parse(localStorage.getItem(CFG_KEY(user))||'null');}catch(e){}
     if(!cfgNow)return;
     const b=String(cfgNow.bloque||'').toLowerCase();
-    if(!['volumen','fuerza','hibrido'].includes(b))return;
+    if(!['volumen','fuerza'].includes(b))return;
     const marker=`ase_${user}_performanceProgressApplied_${b}_sem_${targetNum}`;
     if(localStorage.getItem(marker))return;
     const targetId=`sem_${targetNum}`;
@@ -4298,7 +4322,6 @@ function App(){
     ['A','B','C','D','E'].slice(0,parseInt(cfgNow.num)||0).forEach(function(sess){
       const flat=(cfgNow.assign?.[sess]||[]).flat(Infinity).map(String);
       flat.forEach(function(id,idx){
-        if(b==='hibrido'&&ftFichaEjercicio(cfgNow,sess,id)?.protocolo!=='volumen')return;
         if(b==='fuerza'&&idx===0)return; // principal por protocolo e1RM
         let prev=null;
         for(const pid of prevIds){
@@ -4587,7 +4610,7 @@ function App(){
     return h('div',null,
       h('div',{style:{background:'#111',borderRadius:'12px',padding:'16px',marginBottom:'12px',color:'#fff'}},
         h('div',{style:{fontSize:'10px',fontWeight:'800',color:'rgba(255,255,255,.45)',letterSpacing:'.1em',textTransform:'uppercase'}},'Foco actual'),
-        h('div',{style:{fontSize:'18px',fontWeight:'900',marginTop:'4px'}},info.titulo+' · Semana '+semBloque+'/'+dur),
+        h('div',{style:{fontSize:'18px',fontWeight:'900',marginTop:'4px'}},info.titulo+' · Semana '+semBloque+(Number.isFinite(dur)?'/'+dur:'')),
         h('div',{style:{fontSize:'12px',lineHeight:'1.55',color:'rgba(255,255,255,.78)',marginTop:'7px'}},semBloque>dur?'Bloque finalizado, esperando planificación.':info.texto),
         h('div',{style:{marginTop:'10px',paddingTop:'9px',borderTop:'1px solid rgba(255,255,255,.12)',fontSize:'11px',color:'rgba(255,255,255,.55)'}},
           bloque==='hibrido'?'Las series se ajustan desde Coach.':bloque==='fuerza'?'No es foco: llevar el ejercicio principal al fallo ni improvisar cargas fuera del protocolo.':
