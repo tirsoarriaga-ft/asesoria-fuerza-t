@@ -575,7 +575,7 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
               {l:'Peso',v:lat?.Peso?lat.Peso+' kg':'—'},
               {l:'Cintura',v:lat?.Cintura?lat.Cintura+' cm':'—'},
               {l:'Comidas',v:fmtPct((lat||{})['%Comidas'])},
-              {l:'Sueño',v:lat?.DiasSueno!=null?lat.DiasSueno+'/7':'—'},
+              {l:'Sueño',v:lat?.DiasSueno!=null?lat.DiasSueno+'/'+ftReporteDias(lat):'—'},
             ].map((m,i)=>h('div',{key:i,style:{background:'rgba(255,255,255,0.7)',borderRadius:'6px',padding:'6px 4px',textAlign:'center'}},
               h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#111'}},m.v),
               h('div',{style:{fontSize:'9px',color:'#999',marginTop:'1px'}},m.l)
@@ -1495,7 +1495,7 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
           {l:'Peso',v:lat.Peso?lat.Peso+' kg':'—',c:'#111'},
           {l:'Cintura',v:lat.Cintura?lat.Cintura+' cm':'—',c:'#111'},
           {l:'Comidas',v:fmtPct(lat['%Comidas']),c:parsePct(lat['%Comidas'])<60?R:parsePct(lat['%Comidas'])<80?O:G},
-          {l:'Sueño',v:lat.DiasSueno!=null?lat.DiasSueno+'/7':'—',c:G},
+          {l:'Sueño',v:lat.DiasSueno!=null?lat.DiasSueno+'/'+ftReporteDias(lat):'—',c:G},
           {l:'Tóxicos',v:lat.Toxicos!=null?lat.Toxicos+'d':'—',c:parseInt(lat.Toxicos||0)>=4?O:'#111'},
         ].map((m,i)=>h('div',{key:i,style:{background:'#fff',borderRadius:'8px',padding:'8px 4px',textAlign:'center',border:'1px solid rgba(0,0,0,0.08)'}},
           h('div',{style:{fontSize:'13px',fontWeight:'800',color:m.c}},m.v),
@@ -3146,7 +3146,8 @@ const FT_AUDIT_PREFIX='FTAUDIT:';
 const FT_REPORT_CRITERION='FT-DECISIONES-1.0.0';
 const FT_LEGEND='Esta devolución se basa en la información que registraste y enviaste esta semana. Si hiciste algo diferente de lo reportado, avisame para corregir la lectura. Lo que no se registra no puede evaluarse.';
 function ftV6Json(v,fb){if(Array.isArray(v)||v&&typeof v==='object')return v;try{return JSON.parse(String(v||''))}catch(e){return fb;}}
-function ftV6Meal(v){const z=String(v||'').trim().toLowerCase();return ({ok:'literal',literal:'literal',equiv:'equivalent_declared',equivalent_declared:'equivalent_declared',other:'different_unverified',different_unverified:'different_unverified',qty:'quantity_changed',quantity_changed:'quantity_changed',skip:'skipped',skipped:'skipped'})[z]||'unknown';}
+function ftReporteDias(row){return row?.ReportContractVersion==='FT-REPORTE-9.6'?6:7;}
+function ftV6Meal(v){const z=String(v||'').trim().toLowerCase();return ({ok:'literal',literal:'literal',equiv:'equivalent_declared',equivalent_declared:'equivalent_declared',other:'different_unverified',different_unverified:'different_unverified',qty:'quantity_changed',quantity_changed:'quantity_changed',skip:'skipped',skipped:'skipped',no_comio:'skipped',equiv_validada:'literal'})[z]||'unknown';}
 function ftV7DailyMeasures(row){
  const parse=v=>{const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)&&n>0?n:null;};
  const v6=ftV6Json(row?.DailyV6,[]),v5=ftV6Json(row?.DailyV5,[]);
@@ -3163,16 +3164,16 @@ function ftV7AugmentMeasures(row){
 }
 function ftV6ReadReport(row){
  const v7=ftV6Json(row&&row.DailyV7,[]),v6=ftV6Json(row&&row.DailyV6,[]),old=ftV6Json(row&&row.DailyV5,[]),raw=Array.isArray(v7)&&v7.length?v7:(Array.isArray(v6)&&v6.length?v6:(Array.isArray(old)?old:[]));
- const days=Array.from({length:7},(_,i)=>{const d=raw[i]||{};const a=Array.isArray(d.meals)?d.meals:[];const proof=Array.isArray(d.mealProof)?d.mealProof:[];const detail=Array.isArray(d.mealDetail)?d.mealDetail:[];return {...d,meals:a.map(ftV6Meal),mealProof:proof,mealDetail:detail};});
+ const days=Array.from({length:ftReporteDias(row)},(_,i)=>{const d=raw[i]||{};const a=Array.isArray(d.meals)?d.meals:[];const proof=Array.isArray(d.mealProof)?d.mealProof:[];const detail=Array.isArray(d.mealDetail)?d.mealDetail:[];return {...d,meals:a.map(ftV6Meal),mealProof:proof,mealDetail:detail};});
  const isLegacy=!(Array.isArray(v7)&&v7.length)&&!(Array.isArray(v6)&&v6.length);
  const count=Math.max(3,Math.min(4,Number(row&&row.MealCount)||4));
  const mealCounts=ftV6Json(row&&row.MealCountsJSON,[]);const dayCount=(d,i)=>{const n=Number(d.mealCount||mealCounts[i]||count);return n===3?3:4;};
- const answers=days.flatMap((d,i)=>d.meals.slice(0,dayCount(d,i)));const known=answers.filter(x=>x!=='unknown');const literal=known.filter(x=>x==='literal').length;
+ const answers=days.flatMap((d,i)=>d.dietaAplicable===false?[]:[...d.meals.slice(0,dayCount(d,i)),...(d.skippedMealIds||[]).map(()=> 'skipped')]);const known=answers.filter(x=>x!=='unknown');const literal=known.filter(x=>x==='literal').length;
  const declared=known.filter(x=>x==='equivalent_declared').length;const uncertain=known.filter(x=>x==='different_unverified'||x==='quantity_changed').length;const missed=known.filter(x=>x==='skipped').length;
  const verified=0; // declaración de cálculo no equivale a validación profesional
  const withData=days.filter(d=>(d.meals||[]).some(x=>x!=='unknown')||!!d.training||!!d.water||!!d.sleepHours||!!d.weight||!!d.waist);
  const complete=days.filter((d,i)=>d.meals.slice(0,dayCount(d,i)).filter(x=>x!=='unknown').length===dayCount(d,i)&&!!d.training&&(Number(d.water)>0||['no_medi','no_registre'].includes(String(d.waterStatus||'')))&&(Number(d.sleepHours)>0||['no_medi','no_registre'].includes(String(d.sleepHoursStatus||'')))&&!!d.hunger&&!!d.energy&&(d.training!=='done'||!!d.performance));
- const total=days.reduce((n,d,i)=>n+dayCount(d,i),0);const coverage=known.length/total;const confirmed=literal+verified;
+ const total=days.reduce((n,d,i)=>n+(d.dietaAplicable===false?0:dayCount(d,i)+(d.skippedMealIds||[]).length),0);const coverage=total?known.length/total:0;const confirmed=literal+verified;
  const adherence=known.length?Math.round(100*confirmed/known.length):null;
  const lower=total?Math.round(100*confirmed/total):null;
  const reportedDays=withData.length;
@@ -3320,34 +3321,37 @@ function FTV9AnalisisSemanal({data,rutinas,devoluciones,videos,onRefresh}){
    const saved=ftDevForSem(devRows,name,id,sem);
    const hab=habitRows.filter(x=>id?String(x.AsesoradoID||'')===id:ftNorm(x.Asesorado)===ftNorm(name)).slice(-1)[0]||{};
    const days=report?readJSON(report.DailyV7||report.DailyV6||report.DailyV5):[];
+   const expectedDays=ftReporteDias(report);
    const newReport=!!report&&String(report.ReportContractVersion||'').indexOf('FT-REPORTE-7.')===0;
-   const complete=!!report&&(!newReport||(days.length===7&&days.every(d=>{
+   const complete=!!report&&(!newReport||(days.length===expectedDays&&days.every(d=>{
      const n=Array.isArray(d.mealIds)&&[3,4].includes(d.mealIds.length)?d.mealIds.length:
        [3,4].includes(Number(d.mealCount))?Number(d.mealCount):[3,4].includes(Number(report.MealCount))?Number(report.MealCount):4;
      return Array.isArray(d.meals)&&d.meals.slice(0,n).filter(Boolean).length===n;
    })));
-   const mealCount=days.reduce((n,d)=>n+(Array.isArray(d.mealIds)&&[3,4].includes(d.mealIds.length)?d.mealIds.length:Number(d.mealCount)===3?3:4)+(Array.isArray(d.skippedMealIds)?d.skippedMealIds.length:0),0);
-   const mealOk=days.reduce((n,d)=>n+(d.meals||[]).filter(x=>x==='ok'||x==='equiv_validada').length,0);
-   const mealPct=days.length===7?pct(mealOk,mealCount):null;
-   const sessionTarget=Math.max(0,Number(r.NumSesiones)||0);
+   const daysWithDiet=days.filter(d=>d.dietaAplicable!==false);
+   const mealCount=daysWithDiet.reduce((n,d)=>n+(Array.isArray(d.mealIds)&&[3,4].includes(d.mealIds.length)?d.mealIds.length:Number(d.mealCount)===3?3:4)+(Array.isArray(d.skippedMealIds)?d.skippedMealIds.length:0),0);
+   const mealOk=daysWithDiet.reduce((n,d)=>n+(d.meals||[]).filter(x=>x==='ok'||x==='equiv_validada').length,0);
+   const mealPct=days.length===expectedDays?pct(mealOk,mealCount):null;
+   const sessionAudit=report?readJSON(report.SesionesRegistro):[];
+   const sessionTarget=expectedDays===6?sessionAudit.length:Math.max(0,Number(r.NumSesiones)||0);
    const trainReal=num(report&&report.EntrenoRealizadas);
    const trainPct=report&&sessionTarget>0&&trainReal!==null?pct(Math.min(sessionTarget,trainReal),sessionTarget):null;
    const aguaTarget=num(hab.AguaLitros);
    const aguaOK=days.filter(d=>aguaTarget!==null&&aguaTarget>0&&num(d.water)!==null&&num(d.water)>=aguaTarget).length;
-   const aguaPct=days.length===7&&aguaTarget>0?pct(aguaOK,7):null;
+   const aguaPct=days.length===expectedDays&&aguaTarget>0?pct(aguaOK,expectedDays):null;
    const minSleep=num(hab.SuenoMinHoras)||7,maxSleep=num(hab.SuenoMaxHoras)||9;
    const sleepOK=days.filter(d=>num(d.sleepHours)!==null&&num(d.sleepHours)>=minSleep&&num(d.sleepHours)<=maxSleep).length;
-   const sleepPct=days.length===7?pct(sleepOK,7):null;
+   const sleepPct=days.length===expectedDays?pct(sleepOK,expectedDays):null;
    const kmTarget=num(hab.CaminataKmDia)||3;
    const walkOK=days.filter(d=>num(d.steps)!==null&&String(d.stepsUnit||'km')==='km'&&num(d.steps)>=kmTarget).length;
-   const walkPct=days.length===7?pct(walkOK,7):null;
+   const walkPct=days.length===expectedDays?pct(walkOK,expectedDays):null;
    const isOnline=ftNorm(r.Nivel)==='online';
    const videoDone=ftVideoForSem(videos,name,id,r,sem);
    const indicators=[badge('Entreno',trainPct,trainPct!==null,(trainReal===null?'Sin registro':trainReal)+'/'+sessionTarget+' sesiones'),
      badge('Comidas',mealPct,mealPct!==null,mealOk+'/'+mealCount+' comidas'),
-     badge('Agua',aguaPct,aguaPct!==null,aguaOK+'/7 días'),
-     badge('Sueño',sleepPct,sleepPct!==null,sleepOK+'/7 días'),
-     badge('Caminata',walkPct,walkPct!==null,walkOK+'/7 días'),
+     badge('Agua',aguaPct,aguaPct!==null,aguaOK+'/'+expectedDays+' días'),
+     badge('Sueño',sleepPct,sleepPct!==null,sleepOK+'/'+expectedDays+' días'),
+     badge('Caminata',walkPct,walkPct!==null,walkOK+'/'+expectedDays+' días'),
      badge('Video',isOnline?(videoDone?100:0):null,!isOnline||report!==null,isOnline?(videoDone?'Enviado':'Pendiente'):'No aplica')];
    const applicable=indicators.filter(z=>z.value!==null);
    const low=applicable.filter(z=>z.value<70);
@@ -3399,6 +3403,12 @@ function FTV9AnalisisSemanal({data,rutinas,devoluciones,videos,onRefresh}){
       h('button',{onClick:()=>navigator.clipboard?.writeText('Necesito que completes el reporte de '+x.sem+' para poder analizar tu semana. Lo que no hiciste también se informa; lo importante es responder todo.'),style:{display:'block',marginTop:'7px',padding:'8px',border:'1px solid #ddd',borderRadius:'8px'}},'Copiar recordatorio')),
     op&&x.complete&&h('div',{style:{borderTop:'1px solid #eee',marginTop:'8px',paddingTop:'10px'}},
       h('strong',{style:{fontSize:'12px'}},'1 · Reporte completo: sí'),
+      (ftV6Json(x.report?.SesionesRegistro,[])||[]).filter(item=>item.seriesPautadas>0||item.protocolosPautados>0).map(item=>
+        h('div',{key:item.sesion,style:{fontSize:'11px',marginTop:'5px'}},
+          'Sesión '+item.sesion+
+          (item.seriesPautadas?' · '+item.seriesRealizadas+'/'+item.seriesPautadas+' series ('+item.seriesPct+'%)':'')+
+          (item.protocolosPautados?' · '+item.protocolosCumplidos+'/'+item.protocolosPautados+' protocolos cumplidos':''))),
+
       h('div',{style:{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:'5px',margin:'9px 0'}},x.indicators.map(z=>h('div',{key:z.name,style:{background:'#F8FAFC',padding:'7px',borderRadius:'7px'}},h('div',{style:{fontSize:'10px',color:'#64748B'}},z.name),h('strong',{style:{fontSize:'14px',color:z.value===null?'#64748B':z.value>=70?'#047857':'#B45309'}},z.value===null?'Sin datos':z.value+'%'),h('div',{style:{fontSize:'9px',color:'#64748B'}},z.detail)))),
       h('strong',{style:{fontSize:'12px'}},'2 · '+(x.low.length?'Mejorar: '+x.low.map(z=>z.name).join(', '):'Cumplimiento: analizar tendencias')),
       x.unknown.length>0&&h('div',{style:{fontSize:'11px',color:'#B45309',margin:'6px 0'}},'Sin datos: '+x.unknown.map(z=>z.name).join(', ')+'. No equivale a 0% de cumplimiento.'),
@@ -3488,7 +3498,7 @@ function SemanalV2({data,rutinas,devoluciones,nutriResumen,videos,seguimiento,on
       ab&&h('div',{style:{borderTop:'1px solid #eee',marginTop:'10px',paddingTop:'10px'}},
         h('div',{style:{background:'#F3F4F6',borderRadius:'9px',padding:'11px',marginBottom:'10px',fontSize:'11px',lineHeight:'1.6'}},
           h('div',{style:{fontWeight:'900',fontSize:'12px',marginBottom:'5px'}},'LECTURA AUTOMÁTICA · '+FT_REPORT_CRITERION),
-          h('div',null,'Cobertura: '+(x.sug.v6&&x.sug.v6.evidence?x.sug.v6.evidence.days+'/7 días · '+x.sug.v6.evidence.coveragePct+'% de comidas':'Sin datos')),
+          h('div',null,'Cobertura: '+(x.sug.v6&&x.sug.v6.evidence?x.sug.v6.evidence.days+'/'+ftReporteDias(x.lat)+' días · '+x.sug.v6.evidence.coveragePct+'% de comidas':'Sin datos')),
           h('div',null,'Adherencia comprobada mínima: '+(x.sug.v6&&x.sug.v6.evidence&&x.sug.v6.evidence.confirmedMinimum!==null?x.sug.v6.evidence.confirmedMinimum+'%':'No evaluable')),
           h('div',null,'Entreno: '+(x.sug.v6&&x.sug.v6.evidence?x.sug.v6.evidence.trainingDeclared+' declarado / '+x.sug.v6.evidence.trainingRecorded+' registrado / '+x.sug.v6.evidence.trainingPrescribed+' pautado':'Sin datos')),
           x.sug.v6&&x.sug.v6.evidence&&x.sug.v6.evidence.performance&&h('div',null,'Rendimiento: '+x.sug.v6.evidence.performance.suben+' suben, '+x.sug.v6.evidence.performance.bajan+' bajan ('+x.sug.v6.evidence.performance.ejerciciosComparables+' e1RM comparables)'),
