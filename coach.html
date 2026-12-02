@@ -2151,6 +2151,7 @@ function VideosGlobal({onSelect,maestra,rutinas,ejercicios}){
   const totalPend=conPend.reduce((s,a)=>s+porAsesorado[a].pend.length,0);
   return h('div',{style:{maxWidth:'480px',margin:'0 auto',padding:'16px'}},
     h('div',{style:{fontSize:'18px',fontWeight:'800',marginBottom:'4px'}},'Videos'),
+    h(FtOfRegisterVideo,{maestra,rutinas,ejercicios,onSaved:reload}),
     h('div',{style:{fontSize:'12px',color:'#999',marginBottom:'16px'}},totalPend===0?'Todo al día ✓':totalPend+' sin corregir · '+conPend.length+' asesorado'+(conPend.length>1?'s':'')),
     conPend.length===0&&soloRev.length===0
       ?h('div',{style:{textAlign:'center',color:'#bbb',padding:'40px 0',fontSize:'14px'}},'No hay videos cargados')
@@ -2189,11 +2190,42 @@ const FT_HIBRIDO_PRIORIDADES=[['prioritario','Prioritario',4],['normal','Normal'
 const ftSeriesEditables=protocolo=>['volumen','intensidad'].includes(protocolo);
 const FT_HIBRIDO_PROTOCOLOS=BLOQUES_LISTA.filter(([id])=>id!=='hibrido');
 const FT_TECNICAS_INTENSIDAD=[['rp','Rest-pause'],['ds','Drop set'],['pa','Parciales'],['as','Asistidas'],['ne','Negativas']];
-function ftLeerSesionPautada(valor){
- try{
-   const p=JSON.parse(valor||'null');
-   return p?.formato==='ft-sesion-1'&&Array.isArray(p.grupos)?p.grupos:null;
- }catch(e){return null;}
+function ftClaveEjercicio(nombre){
+ return String(nombre??'').trim().toLowerCase().normalize('NFC').replace(/\s+/g,' ').replace(/[º°]/g,'°');
+}
+function ftCatalogoRutina(ejercicios){
+ const porId=new Map(),porNombre=new Map();
+ for(const ejercicio of ejercicios||[]){
+   const id=String(ejercicio.ID??ejercicio.Id??ejercicio.id??'').trim();
+   const nombre=String(ejercicio.NOMBRE||ejercicio.Nombre||ejercicio.Ejercicio||ejercicio.n||'').trim();
+   if(!id||!nombre)continue;
+   const entrada={id,nombre},clave=ftClaveEjercicio(nombre);
+   porId.set(id,entrada);
+   if(!porNombre.has(clave))porNombre.set(clave,entrada);
+   else if(porNombre.get(clave)?.id!==id)porNombre.set(clave,null);
+ }
+ return {porId,porNombre};
+}
+function ftLeerSesionPautada(rutina,letra,catalogo){
+ const buscar=valor=>catalogo.porId.get(String(valor??'').trim())||catalogo.porNombre.get(ftClaveEjercicio(valor));
+ const resolver=item=>{
+   const registro=item&&typeof item==='object'?item:{nombre:item};
+   const id=String(registro.id??registro.ejercicioId??'').trim();
+   const nombre=String(registro.nombre??'').trim();
+   const actual=id?catalogo.porId.get(id):buscar(nombre);
+   return {...registro,id:id||actual?.id||'',nombre:actual?.nombre||nombre||(id?'Ejercicio '+id:'')};
+ };
+ const datos=ftCoachJSON(rutina?.['Sesion'+letra+'Data'],null);
+ const grupos=datos?.formato==='ft-sesion-1'&&Array.isArray(datos.grupos)?datos.grupos:
+   Array.isArray(datos)?datos.map(item=>Array.isArray(item)?item:[item]):[];
+ if(grupos.length&&grupos.every(grupo=>Array.isArray(grupo)&&grupo.length)){
+   const resueltos=grupos.map(grupo=>grupo.map(resolver));
+   if(resueltos.every(grupo=>grupo.every(item=>item.nombre)))return resueltos;
+ }
+ return String(rutina?.['Sesion'+letra]||'').split(',').map(n=>n.trim()).filter(Boolean).map(nombre=>{
+   const partes=nombre.split('+').map(n=>n.trim());
+   return (!buscar(nombre)&&partes.length>1&&partes.every(buscar)?partes:[nombre]).map(resolver);
+ });
 }
 function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
   const norm=x=>String(x||'').trim().toLowerCase();
@@ -2217,16 +2249,11 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
   const [series,setSeries]=useState(yaExiste?(parseInt(rutina.Series)||3):3);
   const [bloqueInicio,setBloqueInicio]=useState(yaExiste?(parseInt(rutina.BloqueInicio)||1):1);
   const letras=['A','B','C','D','E'];
-  const claveEjercicio=nombre=>norm(nombre).normalize('NFC').replace(/\s+/g,' ').replace(/[º°]/g,'°');
+  const claveEjercicio=ftClaveEjercicio;
   const catalogo=new Map((ejercicios||[]).map(e=>[claveEjercicio(e.NOMBRE||e.Nombre),e]));
-  const detalle=letras.map(l=>ftLeerSesionPautada(rutina?.['Sesion'+l+'Data']));
-  const [sesiones,setSesiones]=useState(()=>letras.map((letra,i)=>{
-    if(detalle[i])return detalle[i].map(g=>g.map(e=>e.nombre));
-    return String(rutina?.['Sesion'+letra]||'').split(',').map(n=>n.trim()).filter(Boolean).map(nombre=>{
-      const partes=nombre.split('+').map(n=>n.trim());
-      return !catalogo.has(claveEjercicio(nombre))&&partes.length>1&&partes.every(n=>catalogo.has(claveEjercicio(n)))?partes:[nombre];
-    });
-  }));
+  const indice=ftCatalogoRutina(ejercicios);
+  const detalle=letras.map(l=>ftLeerSesionPautada(rutina,l,indice));
+  const [sesiones,setSesiones]=useState(()=>detalle.map(grupos=>grupos.map(g=>g.map(e=>e.nombre))));
   const [prescripciones,setPrescripciones]=useState(()=>detalle.map(g=>Object.fromEntries((g||[]).flat().filter(e=>e.protocolo||e.tecnica).map(e=>[e.nombre,{...e,seriesManual:true}]))));
   const [agrupacion,setAgrupacion]=useState(null);
   const intentoGuardado=React.useRef(null);
@@ -2328,9 +2355,10 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
         if(!valida){setMsg('Usá entre 1 y 8 series efectivas por ejercicio.');setSesActiva(i);return;}
       }
     }
+    const ejercicioId=(i,nombre)=>detalle[i]?.flat().find(e=>e.nombre===nombre)?.id||indice.porNombre.get(claveEjercicio(nombre))?.id||'';
     if(bloqueHibrido){
       for(let i=0;i<numSes;i++){
-        const faltante=sesiones[i].flat().find(nombre=>!String(catalogo.get(claveEjercicio(nombre))?.ID??'').trim());
+        const faltante=sesiones[i].flat().find(nombre=>!ejercicioId(i,nombre));
         if(faltante){setSesActiva(i);setMsg('Sesión '+letras[i]+': «'+faltante+'» no tiene ID en Ejercicios. Volvé a elegirlo desde el catálogo.');return;}
       }
     }
@@ -2340,10 +2368,9 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
     letras.forEach((letra,i)=>{
       const grupos=i<numSes?sesiones[i]:[];
       payload['sesion'+letra]=grupos.map(g=>g.join(' + ')).join(', ');
-      if(bloqueHibrido||bloque==='intensidad'||grupos.some(g=>g.length>1)||detalle[i]){
+      if(bloqueHibrido||bloque==='intensidad'||grupos.some(g=>g.length>1)||detalle[i].length){
         const registros=grupos.map(g=>g.map(nombre=>{
-          const id=catalogo.get(claveEjercicio(nombre))?.ID;
-          const item={nombre,id:id===undefined?'':String(id)};
+          const item={nombre,id:ejercicioId(i,nombre)};
           const p={protocolo:'volumen',prioridad:'normal',series:3,...prescripciones[i]?.[nombre]};
           if(p.tecnica&&(bloque==='intensidad'||bloqueHibrido&&p.protocolo==='intensidad'))item.tecnica=p.tecnica;
           if(!bloqueHibrido)return item;
@@ -2469,7 +2496,6 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
               const nom=String(e.NOMBRE||e.Nombre||'').trim();
               const ya=gruposActuales.flat().includes(nom);
               return h('div',{key:i,onClick:()=>!ya&&agregarEx(nom),style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'9px 12px',borderBottom:i<Math.min(exFiltrados.length,80)-1?'1px solid rgba(0,0,0,0.05)':'none',cursor:ya?'default':'pointer',opacity:ya?0.4:1}},
-    h(FtOfRegisterVideo,{maestra,rutinas,ejercicios,onSaved:reload}),
                 h('div',null,
                   h('div',{style:{fontSize:'13px',color:'#111'}},nom),
                   h('div',{style:{fontSize:'10px',color:'#999'}},String(e['MÚSCULO']||e.Musculo||''))
@@ -3629,9 +3655,9 @@ function FtOfRegisterVideo({maestra,rutinas,ejercicios,onSaved}){
  const [form,setForm]=useState({id:'',sem:'',session:'A',exerciseId:'',url:''}),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
  const person=maestra.find(r=>r.AsesoradoID===form.id);
  const routine=rutinas.find(r=>r.AsesoradoID===form.id);
- const assigned=String(routine?.['Sesion'+form.session]||'').match(/\d+/g)||[];
+ const assigned=new Set(ftLeerSesionPautada(routine,form.session,ftCatalogoRutina(ejercicios)).flat().map(item=>item.id));
  const exId=x=>String(x.ID||x.Id||x.id||''), exName=x=>x.NOMBRE||x.Nombre||x.Ejercicio||x.n||'';
- const options=ejercicios.filter(x=>assigned.includes(exId(x)));
+ const options=ejercicios.filter(x=>assigned.has(exId(x)));
  const update=(k,v)=>setForm(f=>({...f,[k]:v}));
  async function save(){
    const exercise=exName(ejercicios.find(x=>exId(x)===form.exerciseId)||{});
@@ -3688,13 +3714,15 @@ function FtOfTraining({rutina,weeks,ejercicios}){
  const [hist,setHist]=useState({series:[],drafts:[]}),[status,setStatus]=useState(''),[selected,setSelected]=useState('');
  const id=rutina?.AsesoradoID;
  useEffect(()=>{let live=true;if(id){setStatus('Cargando…');ftOfGet('ftOfEntreno',{asesoradoId:id}).then(rows=>{if(live){setHist(rows||{});setStatus('');}}).catch(()=>{if(live)setStatus('No se pudo leer el historial de Entreno.');});}return()=>{live=false;};},[id]);
- const names=new Map(ejercicios.map(e=>[String(e.ID??e.Id??e.id),e.NOMBRE||e.Nombre||e.Ejercicio||e.n]));
- const options=['A','B','C','D','E'].flatMap(session=>[...new Set(String(rutina?.['Sesion'+session]||'').match(/\d+/g)||[])].map(exercise=>{
-   const name=names.get(exercise)||'Ejercicio '+exercise;
+ const catalogo=ftCatalogoRutina(ejercicios);
+ const sessions=['A','B','C','D','E'];
+ const count=Number(rutina?.NumSesiones);
+ const activeSessions=Number.isInteger(count)&&count>0?sessions.slice(0,count):sessions;
+ const options=activeSessions.flatMap(session=>ftLeerSesionPautada(rutina,session,catalogo).flat().map((item,index)=>{
+   const {id:exercise,nombre:name}=item;
    const points=ftOfTrainingHistory(weeks,hist,exercise,session,[name]);
-   const detail=ftCoachJSON(rutina?.['Sesion'+session+'Data'],{});
-   const start=Math.max(1,Number(rutina?.BloqueInicio)||1,Number(detail?.[exercise]?.inicio)||1);
-   return {key:session+'|'+exercise,session,exercise,name,points,start,stalled:ftOfStalled(points,start)};
+   const start=Math.max(1,Number(rutina?.BloqueInicio)||1,Number(item.inicio)||1);
+   return {key:session+'|'+index+'|'+(exercise||name),session,exercise,name,points,start,stalled:ftOfStalled(points,start)};
  }));
  const current=options.find(x=>x.key===selected)||options[0],stalled=options.filter(x=>x.stalled);
  return h('section',{style:card},h('h3',null,'Entreno'),status&&h('p',null,status),
