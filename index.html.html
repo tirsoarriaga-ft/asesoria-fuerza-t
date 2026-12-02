@@ -276,6 +276,8 @@ function ftSeriesTrabajo(bloque,series,semana){
  return base;
 }
 function ftReadKgSeries(user,wkId){
+ const key=`ase_${user}_seriesKg_${wkId}`;
+ if(ftKgPendant.has(key))return ftKgPendant.get(key);
  try{const v=JSON.parse(localStorage.getItem(`ase_${user}_seriesKg_${wkId}`)||'null');if(v&&typeof v==='object')return v;}catch(e){}
  try{const d=JSON.parse(localStorage.getItem(`ase_${user}_${wkId}`)||localStorage.getItem(`ase_${user}_draft_${wkId}`)||'{}');return d.seriesKg||{};}catch(e){return{};}
 }
@@ -290,27 +292,27 @@ function _ftStorageBytes(){
   let n=0;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||'';const v=localStorage.getItem(k)||'';n+=(k.length+v.length)*2;}}catch(e){}
   return n;
 }
-function _ftPruneLocalSafetyBackups(user){
-  const p='ase_'+user+'_';
-  const groups={weekbackup:{},premig2:[],prerestore:[],recoverybackup:[],shiftbackup:[]};
-  const keys=[];
-  try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(p)===0)keys.push(k);}}catch(e){}
-  keys.forEach(k=>{
-    let m=k.match(new RegExp('^'+p.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')+'weekbackup_(sem_\\d+)_(\\d+)$'));
-    if(m){(groups.weekbackup[m[1]]||(groups.weekbackup[m[1]]=[])).push({k,ts:parseInt(m[2])||0});return;}
-    ['premig2','prerestore','recoverybackup','shiftbackup'].forEach(tag=>{const mm=k.match(new RegExp('^'+p.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')+tag+'_(\\d+)$'));if(mm)groups[tag].push({k,ts:parseInt(mm[1])||0});});
-  });
-  // weekbackup: conservar sólo las 2 copias más nuevas por semana.
-  Object.values(groups.weekbackup).forEach(arr=>{arr.sort((a,b)=>b.ts-a.ts);arr.slice(2).forEach(x=>{try{localStorage.removeItem(x.k);}catch(e){}});});
-  // Backups auxiliares completos: conservar sólo el más nuevo de cada tipo.
-  ['premig2','prerestore','recoverybackup','shiftbackup'].forEach(tag=>{const arr=groups[tag].sort((a,b)=>b.ts-a.ts);arr.slice(1).forEach(x=>{try{localStorage.removeItem(x.k);}catch(e){}});});
+const ftKgPendant=new Map();
+function ftCompactDraft(d,catalog=d.e||[]){
+  const assigned=Object.values(d.rutina?.assign||{}).flat(Infinity);
+  const executed=[d.sr,d.seriesKg,d.skUsed,d.sk].flatMap(map=>Object.values(map||{}).flatMap(session=>Object.keys(session||{})));
+  const ids=new Set([...assigned,...executed].map(String));
+  const ejercicios=new Map();
+  for(const e of [...catalog,...(d.e||[])])if(e&&[e.id,e.origId].some(id=>id!=null&&ids.has(String(id))))ejercicios.set(String(e.id),e);
+  return {...d,e:[...ejercicios.values()]};
 }
-function _ftSafeSetItem(k,v,user){
-  try{localStorage.setItem(k,v);return true;}
-  catch(e){
-    if(!_ftIsQuotaError(e))throw e;
-    try{_ftPruneLocalSafetyBackups(user);localStorage.setItem(k,v);return true;}catch(e2){return false;}
-  }
+function _ftSafeSetItem(k,v){
+  try{localStorage.setItem(k,v);return true;}catch(e){if(!_ftIsQuotaError(e)&&e?.name!=='SecurityError')throw e;return false;}
+}
+function ftPreferRemoteDraft(local,remote){
+  if(!remote?.draftRevision)return false;
+  return (Number(remote.draftEditedAt)||0)>(Number(local?.draftEditedAt)||0);
+}
+function ftDraftMatches(row,id,user,week,revision){
+  if(String(row.SemanID||'').trim()!==week)return false;
+  const rowId=String(row.AsesoradoID||'').trim();
+  if(id&&rowId?id!==rowId:_ftNorm(row.Asesorado)!==_ftNorm(user))return false;
+  try{return JSON.parse(row.Draft).draftRevision===revision;}catch(e){return false;}
 }
 
 const MEALS_CHECK=[{k:'desayuno',l:'Desayuno',ic:'☀️'},{k:'almuerzo',l:'Almuerzo',ic:'🌞'},{k:'merienda',l:'Merienda',ic:'☕'},{k:'cena',l:'Cena',ic:'🌙'}];
@@ -1002,6 +1004,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   // Registro explícito por serie. La pauta NO se convierte en ejecución mediante precarga.
   const kgSeriesKey=`ase_${user}_seriesKg_${wk.id}`;
   const readKgSeries=()=>{try{
+    if(ftKgPendant.has(kgSeriesKey))return ftKgPendant.get(kgSeriesKey);
     const local=JSON.parse(localStorage.getItem(kgSeriesKey)||'null');
     if(local&&typeof local==='object')return local;
     const old=JSON.parse(localStorage.getItem(`ase_${user}_${wk.id}`)||'null')||JSON.parse(localStorage.getItem(`ase_${user}_draft_${wk.id}`)||'null');
@@ -1022,9 +1025,12 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     const actual=readKgSeries();
     const next={...actual,[sess]:{...(actual[sess]||{}),[id]:{...(actual[sess]?.[id]||{}),['k'+n]:val}}};
     if(!_ftSafeSetItem(kgSeriesKey,JSON.stringify(next),user)){
-      setEntrenoError('No hay espacio en este navegador para guardar los kg.');return;
+      ftKgPendant.set(kgSeriesKey,next);
+      setEntrenoError('Los kilos siguen en pantalla. Tocá Guardar progreso para respaldarlos en Ejercicios.');
+    }else{
+      ftKgPendant.delete(kgSeriesKey);
+      setEntrenoError('');
     }
-    setEntrenoError('');
     setSeriesKg(next);setSaved(false);
   };
   const explicitaKg=(sess,id,n)=>ftKgPositivo(getSeriesKg(sess,id,n))||0;
@@ -2257,7 +2263,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                       !allOmit&&!kgVal&&suggested>0&&!isViewingPast&&!isViewingFuture&&h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>setSerieKg(activeSess,ex.id,i+1,String(suggested)),style:{background:'transparent',color:'#FFB380',border:'none',textAlign:'left',padding:'7px 0 1px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},'✓ Usé '+suggested+' kg sugeridos'),
                       below&&h('div',{className:'ft-series-warning'},'Serie anterior: '+prevRep+' reps. Considerá bajar carga si corresponde; decidís vos.'),
                       !allOmit&&!kgVal&&h('div',{className:'ft-series-hint'},sugerir?'Confirmá la carga sugerida si fue la que usaste.':'Anotá los kg realmente ejecutados.'),
-                      isRecorded&&h('div',{style:{fontSize:'10px',color:'#B9EBD2',marginTop:'6px'}},'✓ Serie registrada'),
+                      isRecorded&&h('div',{style:{fontSize:'10px',color:'#B9EBD2',marginTop:'6px'}},'✓ Serie completa'),
                       h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':exOmit?'Ejercicio no realizado':'No realicé esta serie')
                     );
                   })
@@ -3356,7 +3362,6 @@ function App(){
     return changed;
   }
 
-  useEffect(()=>{if(!user)return;try{_ftPruneLocalSafetyBackups(user);}catch(e){}},[user]);
   const [exesReady,setExesReady]=useState(false);
   const exesRef=useRef(DEFAULT_EXES);
 
@@ -3425,7 +3430,7 @@ function App(){
       // El Draft conserva cambios más recientes; el Snapshot completa cualquier campo/sesión
       // que el Draft parcial no tenga. Así una fuente incompleta nunca vuelve invisible
       // ejecución ya guardada. En pasado, el Snapshot confirmado sigue teniendo prioridad.
-      const d=(wkNum<realNum)?(savedObj||draftObj):mergeMissingTree(draftObj||{},savedObj||{});
+      const d=(wkNum<realNum)?(savedObj||draftObj):((draftObj||savedObj)?mergeMissingTree(draftObj||{},savedObj||{}):null);
       if(d){
         if(d.sr)setSessionReps(d.sr);
         if(d.seriesKg&&!localStorage.getItem('ase_'+user+'_seriesKg_'+wkId))_ftSafeSetItem('ase_'+user+'_seriesKg_'+wkId,JSON.stringify(d.seriesKg),user);
@@ -3496,12 +3501,14 @@ function App(){
             try{localDraft=JSON.parse(localStorage.getItem(`ase_${user}_draft_${wkId}`)||'{}')||{};}catch(_e){}
             try{localSaved=JSON.parse(localStorage.getItem(SK(wkId,user))||'{}')||{};}catch(_e){}
             let merged=mergeMissingTree(localDraft,localSaved);
+            let remoteIsNewer=false;
             if(row&&row.Draft){
               try{
                 const remote=JSON.parse(row.Draft)||{};
                 // Local válido manda; remoto completa exclusivamente huecos.
-                merged=mergeMissingTree(merged,remote);
-                localStorage.setItem(`ase_${user}_draft_${wkId}`,JSON.stringify(merged));
+                remoteIsNewer=ftPreferRemoteDraft(merged,remote);
+                merged=remoteIsNewer?mergeMissingTree(remote,merged):mergeMissingTree(merged,remote);
+                _ftSafeSetItem(`ase_${user}_draft_${wkId}`,JSON.stringify(ftCompactDraft(merged,exesRef.current)),user);
               }catch(_e){}
             }
             if(merged&&Object.keys(merged).length){
@@ -3511,10 +3518,12 @@ function App(){
               for(const [sesion,ejercicios] of Object.entries(guardadas)){
                 recuperadas[sesion] ||= {};
                 for(const [id,series] of Object.entries(ejercicios||{})){
-                  recuperadas[sesion][id]={...recuperadas[sesion][id],...series};
+                  recuperadas[sesion][id]=remoteIsNewer?{...series,...recuperadas[sesion][id]}:{...recuperadas[sesion][id],...series};
                 }
               }
-              if(Object.keys(recuperadas).length&&_ftSafeSetItem(serieKey,JSON.stringify(recuperadas),user)){
+              if(Object.keys(recuperadas).length){
+                if(_ftSafeSetItem(serieKey,JSON.stringify(recuperadas),user))ftKgPendant.delete(serieKey);
+                else ftKgPendant.set(serieKey,recuperadas);
                 window.dispatchEvent(new CustomEvent('ft-serieskg-restored',{detail:wkId}));
               }
               setSessionReps(merged.sr||{});
@@ -3663,7 +3672,7 @@ function App(){
     // Pasado confirmado: preferir snapshot guardado sobre un draft legacy potencialmente viejo.
     // Actual: fusionar Draft + Snapshot; el Draft manda donde tiene dato y el Snapshot
     // completa huecos para que nunca desaparezca ejecución previamente guardada.
-    var d=(targetNum<getRealWkNum(user))?(saved2||draft):mergeMissingTree(draft||{},saved2||{});
+    var d=(targetNum<getRealWkNum(user))?(draft||saved2||remoteDrafts.current.get(SK(id,user))):((draft||saved2)?mergeMissingTree(draft||{},saved2||{}):null);
     if(d){
       // Hay datos locales. En semana actual igualmente reconciliamos contra Sheet:
       // una copia local parcial no puede bloquear una copia remota más completa.
@@ -3684,8 +3693,8 @@ function App(){
           if(row&&row.Draft){
             try{
               const remote=JSON.parse(row.Draft)||{};
-              const merged=mergeMissingTree(d,remote);
-              localStorage.setItem('ase_'+user+'_draft_'+id,JSON.stringify(merged));
+              const merged=ftPreferRemoteDraft(d,remote)?mergeMissingTree(remote,d):mergeMissingTree(d,remote);
+              _ftSafeSetItem('ase_'+user+'_draft_'+id,JSON.stringify(ftCompactDraft(merged,exesRef.current)),user);
               applyWeekData(merged);
             }catch(_e){}
           }
@@ -3713,15 +3722,8 @@ function App(){
               setPersistedExecKg(d2.skUsed||d2.sk||{});
               var targetNum2=parseInt(String(id).replace('sem_',''))||1;
               if(targetNum2!==getRealWkNum(user))setSessionKg(d2.skUsed||d2.sk||{});
-              // Guardar el draft remoto y, si contiene ejecución histórica, crear snapshot local.
-              // Esto permite mirar desde otro dispositivo sin reconstruir sessKg de la semana actual.
-              localStorage.setItem('ase_'+user+'_draft_'+id,row.Draft);
-              if(d2.sk||d2.skUsed||d2.sr){
-                var snapRemote={wi:id,wl:(getWkForNum(user,parseInt(String(id).replace('sem_',''))||1)||{}).label||id,n:d2.n||iN(),h:d2.h||iH(),sr:d2.sr||{},sk:d2.sk||{},skUsed:d2.skUsed||d2.sk||{},seriesKg:d2.seriesKg||{},e:d2.e||[],rutina:d2.rutina||null,exec:d2.exec||{},hiit:d2.hiit||iHiit()};
-                localStorage.setItem(SK(id,user),JSON.stringify(snapRemote));
-                var hl=[];try{hl=JSON.parse(localStorage.getItem(HK(user))||'[]');}catch(_e){}
-                if(!hl.includes(id)){hl.push(id);localStorage.setItem(HK(user),JSON.stringify(hl));}
-              }
+              remoteDrafts.current.set(SK(id,user),ftCompactDraft(d2,exesRef.current));
+              _ftSafeSetItem('ase_'+user+'_draft_'+id,JSON.stringify(ftCompactDraft(d2,exesRef.current)),user);
               setSaved(false);
             }catch(e2){
               // Si falla el parse, resetear limpiamente
@@ -3753,37 +3755,40 @@ function App(){
     });
     return out;
   }
+  const remoteDrafts=useRef(new Map());
   function syncRemoteHistoricalDrafts(){
     if(!user)return Promise.resolve();
-    const realNum=getRealWkNum(user);
+    const owner=user;
     return fetch(SCRIPT_URL+'?action=drafts').then(r=>r.json()).then(rows=>{
-      let changed=false;
-      (rows||[]).forEach(function(row){
-        if(String(row.Asesorado||'').trim().toLowerCase()!==user.trim().toLowerCase())return;
-        const id=String(row.SemanID||'').trim();
-        if(!/^sem_\d+$/.test(id))return;
-        const n=parseInt(id.replace('sem_',''))||0;
-        // Sólo importar como HISTÓRICO semanas ya ocurridas. Nunca tocar la semana actual/futura ni sessKg.
-        if(n<=0||n>=realNum||!row.Draft)return;
-        let d;try{d=JSON.parse(row.Draft);}catch(e){return;}
-        // Blindaje: sólo snapshots del formato actual, con identidad metodológica de la semana.
-        if(!d||!d.rutina||!d.rutina.bloque)return;
-        const hasExec=Object.keys(d.sr||{}).length||Object.keys(d.skUsed||{}).length;
-        if(!hasExec)return;
-        let local={};try{local=JSON.parse(localStorage.getItem(SK(id,user))||'{}')||{};}catch(e){}
-        const remote={wi:id,wl:d.wl||(getWkForNum(user,n)||{}).label||id,n:d.n||iN(),h:d.h||iH(),sr:d.sr||{},sk:d.sk||{},skUsed:d.skUsed||{},e:d.e||[],rutina:d.rutina||null,exec:d.exec||{},hiit:d.hiit||iHiit()};
-        // Completar huecos locales con el Draft remoto. Nunca sobreescribir un dato local existente.
-        const merged=mergeMissingTree(local,remote);
-        localStorage.setItem(SK(id,user),JSON.stringify(merged));
-        let hl=[];try{hl=JSON.parse(localStorage.getItem(HK(user))||'[]');}catch(e){}
-        if(!hl.includes(id)){hl.push(id);localStorage.setItem(HK(user),JSON.stringify(hl));}
-        changed=true;
-      });
-      if(changed)loadH();
+      for(const row of Array.isArray(rows)?rows:[]){
+        if(_ftNorm(row.Asesorado)!==_ftNorm(owner)||!/^sem_\d+$/.test(String(row.SemanID)))continue;
+        try{
+          const d=JSON.parse(row.Draft);
+          if(d?.rutina?.bloque&&(Object.keys(d.sr||{}).length||Object.keys(d.skUsed||{}).length))
+            remoteDrafts.current.set(SK(row.SemanID,owner),ftCompactDraft(d));
+        }catch(e){}
+      }
+      loadH();
     }).catch(()=>{});
   }
   function loadH(){
-    try{const list=JSON.parse(localStorage.getItem(HK(user))||'[]');const w=list.map(id=>{try{return JSON.parse(localStorage.getItem(SK(id,user)));}catch(e){return null;}}).filter(Boolean).sort((a,b)=>(parseInt(String(a.wi||'').replace('sem_',''))||0)-(parseInt(String(b.wi||'').replace('sem_',''))||0));setHist(w);}catch(e){setHist([]);}
+    try{
+      const localIds=JSON.parse(localStorage.getItem(HK(user))||'[]');
+      const remoteIds=[...remoteDrafts.current.keys()].filter(k=>k.startsWith(SK('sem_',user))).map(k=>k.slice(SK('',user).length));
+      const ids=[...new Set([...localIds,...remoteIds])];
+      const w=ids.map(id=>{
+        const k=SK(id,user);
+        const remote=remoteDrafts.current.get(k);
+        try{
+          const saved=JSON.parse(localStorage.getItem(k)||'null');
+          const draft=JSON.parse(localStorage.getItem(`ase_${user}_draft_${id}`)||'null');
+          const local=draft?mergeMissingTree(draft,saved||{}):saved;
+          if(ftPreferRemoteDraft(local,remote))return mergeMissingTree(remote,local||{});
+          return local?mergeMissingTree(local,remote||{}):remote;
+        }catch(e){return remote;}
+      }).filter(Boolean).sort((a,b)=>Number(a.wi?.slice(4))-Number(b.wi?.slice(4)));
+      setHist(w);
+    }catch(e){setHist([]);}
   }
   useEffect(()=>{if(user&&exesReady)syncRemoteHistoricalDrafts();},[user,exesReady]);
   const [saveErrors,setSaveErrors]=useState([]);
@@ -3875,7 +3880,7 @@ function App(){
       const normSK={};
       Object.entries(sessionKg).forEach(([sess,exMap])=>{normSK[sess]={};Object.entries(exMap||{}).forEach(([exId,kg])=>{normSK[sess][parseInt(exId)]=kg;});});
       // sessKg es la fuente de la semana corriente: una corrección histórica/futura nunca debe pisarla.
-      if(!isViewingPast&&!isViewingFuture){localStorage.setItem(`ase_${user}_sessKg`,JSON.stringify(normSK));}
+      if(!isViewingPast&&!isViewingFuture)_ftSafeSetItem(`ase_${user}_sessKg`,JSON.stringify(normSK),user);
       // Snapshot de rutina de ESTA semana (para que al verla en el futuro muestre su rutina, no la actual).
       // Se guarda con IDs del sheet (ya estables). Incluye bloque/series para reflejar la semana tal cual era.
       // Snapshot autocontenido: doSave vive en App(), por lo que NO puede usar
@@ -3940,7 +3945,7 @@ function App(){
       let prevSaved={};let prevDraftSaved={};
       try{prevSaved=JSON.parse(localStorage.getItem(SK(wk.id,user))||'{}')||{};}catch(_e){}
       try{prevDraftSaved=JSON.parse(localStorage.getItem(`ase_${user}_draft_${wk.id}`)||'{}')||{};}catch(_e){}
-      const mergedCurSR=mergeMissingTree(mergeMissingTree(curSR||{},prevDraftSaved.sr||{}),prevSaved.sr||{});
+      const mergedCurSR=curSR;
       const mergedUsedSK=mergeMissingTree(
         mergeMissingTree(skUsed||{},prevDraftSaved.skUsed||prevDraftSaved.sk||{}),
         prevSaved.skUsed||prevSaved.sk||{}
@@ -3950,21 +3955,13 @@ function App(){
         prevSaved.exec||{}
       );
       const d={wi:wk.id,wl:wk.label,n:nut,h:hab,sr:mergedCurSR,seriesKg:seriesKgNow,skUsed:mergedUsedSK,sk:mergedUsedSK,e:exes,rutina:rutinaSnap,exec:mergedExecMeta,pp,pc,pC,pS,actExtra:actExtraC,toxics:toxC,sens:hab.sens||{},aguaDias,aguaPromedio,hiit:hiitData};
-      // Backup append-only previo a cada Guardar progreso. No participa del render normal;
-      // existe únicamente para recuperación si una versión futura interpreta mal el estado.
-      try{
-        const safety={};
-        const savedKey=SK(wk.id,user),draftKey=`ase_${user}_draft_${wk.id}`;
-        safety[savedKey]=localStorage.getItem(savedKey);
-        safety[draftKey]=localStorage.getItem(draftKey);
-        if(safety[savedKey]||safety[draftKey])_ftSafeSetItem(`ase_${user}_weekbackup_${wk.id}_${Date.now()}`,JSON.stringify(safety),user);
-      }catch(_e){}
-      if(!_ftSafeSetItem(SK(wk.id,user),JSON.stringify(d),user))throw new Error('Almacenamiento local del teléfono lleno. No se pudo guardar la semana.');
-      // T6: después de un guardado explícito, Draft y snapshot quedan en la misma versión.
-      if(!_ftSafeSetItem(`ase_${user}_draft_${wk.id}`,JSON.stringify(d),user))throw new Error('Almacenamiento local del teléfono lleno. No se pudo guardar el borrador.');
-      const list=JSON.parse(localStorage.getItem(HK(user))||'[]');
-      if(!list.includes(wk.id)){list.push(wk.id);localStorage.setItem(HK(user),JSON.stringify(list));}
-      setSaved(completeWeek?true:'progreso');loadH();
+      const compact=ftCompactDraft({...d,draftEditedAt:Date.now()});
+      const localSaved=_ftSafeSetItem(`ase_${user}_draft_${wk.id}`,JSON.stringify(compact),user);
+      if(!completeWeek)return {draft:compact,localSaved};
+      if(localSaved){
+        const list=JSON.parse(localStorage.getItem(HK(user))||'[]');
+        if(!list.includes(wk.id))_ftSafeSetItem(HK(user),JSON.stringify([...list,wk.id]),user);
+      }
       const e1rmSnap={};
       try{
         const savedD=JSON.parse(localStorage.getItem(SK(wk.id,user))||'{}');
@@ -4035,7 +4032,7 @@ function App(){
         finalReport.sC=dailyReport.filter(d=>normNum(d.sleepHours)>=minSueño&&normNum(d.sleepHours)<=maxSueño).length;
         finalReport.pS=Math.round(finalReport.sC*100/6);
         finalReport.diasAgua=dailyReport.filter(d=>normNum(d.water)>0&&normNum(d.water)>=Number(metaAgua)).length;
-        const reportDraft={wi:wk.id,wl:wk.label,sr:curSR,seriesKg:seriesKgNow,n:nut,h:hab,hiit:hiitData,sk:usedSK,skUsed:skUsed,e:exes,rutina:rutinaSnap,exec:execMeta};
+        const reportDraft=ftCompactDraft({...compact,sr:curSR,sk:usedSK,skUsed:skUsed,exec:execMeta});
         // Igual que Guardar progreso: POST simple a `draft`. Si Safari no deja leer la respuesta,
         // no lo tratamos como fallo; inmediatamente verificamos la fila real en Reportes.
         const respuesta=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({
@@ -4147,7 +4144,7 @@ function App(){
     }
     const reportRevision=String(Date.now())+'-'+Math.random().toString(36).slice(2,12);
     const pendingKey=`ase_${user}_pendingReport_${wk.id}`;
-    localStorage.setItem(pendingKey,reportRevision);
+    _ftSafeSetItem(pendingKey,reportRevision,user);
     const dispatched=await doSave(true,reportRevision);
     if(!dispatched){
       localStorage.removeItem(sentKey);
@@ -4162,41 +4159,38 @@ function App(){
       setSaveErrors(['El reporte no quedó confirmado en Reportes. No se marcará como enviado. Intentá nuevamente.']);
       return;
     }
-    localStorage.setItem(sentKey,'1');
+    _ftSafeSetItem(sentKey,'1',user);
     localStorage.removeItem(pendingKey);
     setSaved(true);
   }
   async function saveProgress(){
-    if(weekLocked)return;
-    if(isViewingFuture){setSaveErrors(['Las semanas futuras son solo de visualización. No se puede guardar ejecución antes de que ocurran.']);return;}
+    if(weekLocked||saving||cambiandoSemana.current)return;
     setSaveErrors([]);
-    const ok=await doSave(false);
-    if(!ok){
-      setSaveErrors(['No se pudo guardar el progreso local. No se borró ningún dato previo. Recargá la app y volvé a intentar.']);
-      return;
-    }
-    // Backup silencioso al sheet
+    const result=await doSave(false);
+    if(!result){setSaveErrors(['No se pudo preparar la semana. Conservá la página abierta y volvé a intentar.']);return;}
+    setSaved(false);
+    const revision=Date.now()+'-'+Math.random().toString(36).slice(2);
+    const id=localStorage.getItem(`ase_${user}_asesoradoId`)||'';
+    const draft={...result.draft,draftRevision:revision};
     try{
-      // El backup remoto debe representar EJECUCIÓN, no la carga vigente/prepautada.
-      // Para cada ejercicio con reps reales, snapshottear el kg que estaba en sessionKg al guardar.
-      var execKg={};
-      Object.entries(sessionReps||{}).forEach(function(entry){
-        var sess=entry[0], exMap=entry[1]||{};
-        Object.entries(exMap).forEach(function(exEntry){
-          var exId=exEntry[0], repObj=exEntry[1]||{};
-          var hasRealRep=Object.values(repObj).some(function(v){return String(v??'').trim()!==''&&!isNaN(parseFloat(v));});
-          if(!hasRealRep)return;
-          var kgMap=sessionKg[sess]||{};
-          var kg=kgMap[exId]!==undefined?kgMap[exId]:kgMap[parseInt(exId)];
-          if(parseFloat(kg)>0){if(!execKg[sess])execKg[sess]={};execKg[sess][exId]=parseFloat(kg);}
-        });
-      });
-      var justSaved={};try{justSaved=JSON.parse(localStorage.getItem(SK(wk.id,user))||'{}')||{};}catch(e){}
-      var draftBk={wi:wk.id,wl:wk.label,seriesKg:justSaved.seriesKg||ftReadKgSeries(user,wk.id),sr:justSaved.sr||sessionReps,n:justSaved.n||nut,h:justSaved.h||hab,hiit:justSaved.hiit||hiitData,sk:justSaved.sk||execKg,skUsed:justSaved.skUsed||execKg,e:justSaved.e||exes,rutina:justSaved.rutina||{num:cfg.num,assign:cfg.assign,detalle:cfg.detalle||{},bloque:cfg.bloque,series:cfg.series,bloqueInicio:cfg.bloqueInicio,semanaBloque:Math.max(1,(parseInt(wk.num)||1)-(parseInt(cfg.bloqueInicio)||1)+1)},exec:justSaved.exec||{}};
-      const respuesta=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'draft',user:user,asesoradoId:localStorage.getItem(`ase_${user}_asesoradoId`)||'',wi:wk.id,draft:draftBk})});
-      const estado=await respuesta.json();
-      if(!estado.ok)throw Error(estado.error||'No se confirmó el respaldo');
-    }catch(e){setSaveErrors(['El progreso quedó en este dispositivo. El respaldo a Ejercicios no se pudo confirmar. Volvé a guardar para reintentar.']);}
+      const reply=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'draft',user,asesoradoId:id,wi:wk.id,draft})})
+        .then(r=>r.json()).catch(()=>null);
+      let verified=reply?.draft===true&&reply?.draftRevision===revision;
+      if(!verified){
+        for(let attempt=0;attempt<3&&!verified;attempt++){
+          if(attempt)await new Promise(resolve=>setTimeout(resolve,300*attempt));
+          const rows=await fetch(SCRIPT_URL+'?action=drafts&_t='+Date.now(),{cache:'no-store'}).then(r=>r.json()).catch(()=>[]);
+          verified=Array.isArray(rows)&&rows.some(row=>ftDraftMatches(row,id,user,wk.id,revision));
+        }
+      }
+      if(!verified)throw Error('Borrador no confirmado');
+      remoteDrafts.current.set(SK(wk.id,user),draft);
+      setSaved('progreso');
+      loadH();
+      if(reply?.historyWarning||reply?.ok===false)setSaveErrors(['Progreso respaldado en Ejercicios. La actualización adicional del historial quedó pendiente.']);
+    }catch(e){
+      setSaveErrors([result.localSaved?'Guardado en este dispositivo. El respaldo a Ejercicios sigue pendiente.':'Los datos siguen en pantalla. El dispositivo rechazó el guardado y Ejercicios no confirmó el respaldo.']);
+    }finally{setSaving(false);}
   }
 
   function applyBaseProgressionToWeek(targetNum){
@@ -4327,24 +4321,14 @@ function App(){
     if(!dataLoaded.current)return;
     if(!draftReady.current)return;
     if(cambiandoSemana.current)return;
-    var hasReps=Object.values(sessionReps).some(function(s){return Object.values(s||{}).some(function(e){return Object.values(e||{}).some(function(v){return v;});});});
-    var hasNut=(hab.nutriSem&&Number.isInteger(hab.nutriSem.dias))||Number.isInteger(hab.aguaDias7)||nut.some(function(d){return Object.values(d.m||{}).some(function(v){return v&&v!=='';})|| d.agua||d.ak;});
-    var hasHab=(hab.sleep||[]).some(Boolean)||(hab.actExtra||[]).some(Boolean)||(hab.meds||[]).some(function(m){return m.p||m.c;})||((hab.sens||{}).energia);
-    if(!hasReps&&!hasNut&&!hasHab){
-      // PROTECCION ABSOLUTA: nunca guardar estado vacío si ya hay datos
-      var existingDraft=localStorage.getItem('ase_'+user+'_draft_'+wk.id);
-      var existingSaved=localStorage.getItem(SK(wk.id,user));
-      if(existingDraft||existingSaved)return;
-      return;
-    }
     var savedExec={};try{savedExec=JSON.parse(localStorage.getItem(SK(wk.id,user))||'{}')||{};}catch(e){}
     var prevDraft={};try{prevDraft=JSON.parse(localStorage.getItem('ase_'+user+'_draft_'+wk.id)||'{}')||{};}catch(e){}
     // T4/T6: auto-draft nunca puede achicar el patrimonio visible de la semana.
     // Partimos del estado vivo y completamos huecos con el Draft previo y el Snapshot guardado.
     // NUNCA convierte sessKg (carga vigente) en skUsed (ejecución).
-    var mergedSR=mergeMissingTree(mergeMissingTree(sessionReps||{},prevDraft.sr||{}),savedExec.sr||{});
+    var mergedSR=sessionReps;
     var draft={wi:wk.id,wl:wk.label,seriesKg:mergeMissingTree(ftReadKgSeries(user,wk.id),prevDraft.seriesKg||{}),sr:mergedSR,n:nut,h:hab,hiit:hiitData,sk:savedExec.sk||prevDraft.sk||{},skUsed:savedExec.skUsed||prevDraft.skUsed||{},e:(savedExec.e&&savedExec.e.length)?savedExec.e:((prevDraft.e&&prevDraft.e.length)?prevDraft.e:exes),rutina:savedExec.rutina||prevDraft.rutina||{num:cfg.num,assign:cfg.assign,detalle:cfg.detalle||{},bloque:cfg.bloque,series:cfg.series,bloqueInicio:cfg.bloqueInicio},exec:savedExec.exec||prevDraft.exec||{}};
-    if(!_ftSafeSetItem('ase_'+user+'_draft_'+wk.id,JSON.stringify(draft),user)){setSaveErrors(['El almacenamiento local del teléfono está lleno. Limpié backups redundantes pero todavía no hay espacio suficiente. No se borró tu historial.']);return;}
+    if(!_ftSafeSetItem('ase_'+user+'_draft_'+wk.id,JSON.stringify(ftCompactDraft({...draft,draftEditedAt:Date.now()},exesRef.current)),user)){setSaveErrors(['El dispositivo rechazó el guardado. Los datos siguen en pantalla. Usá Guardar progreso para respaldarlos en Ejercicios.']);}
   },[sessionReps,nut,hab,hiitData,user,wk.id]);
 
   function upN(i,f,d){const n=[...nut];n[i]={...n[i],[f]:Math.max(0,Math.min(4,n[i][f]+d))};setNut(n);setSaved(false);}
@@ -4624,10 +4608,10 @@ function App(){
       ),
       h('div',{style:{display:'flex',flexDirection:'column',gap:'4px',alignItems:'flex-end',minWidth:'160px'}},
         saveErrors.length>0&&h('div',{style:{background:'#FEF2F2',border:'1px solid #FECACA',borderRadius:'10px',padding:'8px 10px',marginBottom:'2px',width:'100%'}},
-          h('div',{style:{fontSize:'11px',fontWeight:'700',color:'#DC2626',marginBottom:'4px'}},'⚠️ Completá antes de guardar:'),
+          h('div',{style:{fontSize:'11px',fontWeight:'700',color:'#DC2626',marginBottom:'4px'}},'Estado del guardado'),
           saveErrors.map((e,i)=>h('div',{key:i,style:{fontSize:'10px',color:'#DC2626',lineHeight:'1.4'}},e))
         ),
-        h('button',{onClick:saveProgress,disabled:saving||weekLocked,style:{width:'100%',borderRadius:'8px',padding:'7px 10px',fontSize:'11px',fontWeight:'600',cursor:saving||weekLocked?'default':'pointer',border:'1.5px solid rgba(255,255,255,0.15)',background:saved==='progreso'?'rgba(55,138,221,0.15)':weekLocked?'rgba(255,255,255,0.04)':'rgba(255,255,255,0.08)',color:saved==='progreso'?B:weekLocked?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},saving?'...':(saved==='progreso'?'✓ Progreso guardado':weekLocked?'🔒 Solo lectura':'💾 Guardar progreso')),
+        h('button',{onClick:saveProgress,disabled:saving||weekLocked,style:{width:'100%',borderRadius:'8px',padding:'7px 10px',fontSize:'11px',fontWeight:'600',cursor:saving||weekLocked?'default':'pointer',border:'1.5px solid rgba(255,255,255,0.15)',background:saved==='progreso'?'rgba(55,138,221,0.15)':weekLocked?'rgba(255,255,255,0.04)':'rgba(255,255,255,0.08)',color:saved==='progreso'?B:weekLocked?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},saving?'...':(saved==='progreso'?'✓ Respaldado en Ejercicios':weekLocked?'🔒 Solo lectura':'💾 Guardar progreso')),
         !weekLocked&&saved!==true&&h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.35)',lineHeight:'1.4',paddingTop:'4px',borderTop:'1px solid rgba(255,255,255,0.06)',marginTop:'2px'}},
           '💾 Anotá tus datos y usá Guardar progreso para no perderlos'
         ),
