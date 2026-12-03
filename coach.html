@@ -10,12 +10,196 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F5F5F5}
 button,input,select{font-family:inherit;outline:none}
+/* Estándar visual Fuerza T. Mantener este bloque en las tres apps. */
+body.ft-ui{
+  --ft-page:#101012;--ft-panel:#212124;--ft-raised:#2b2b30;--ft-line:#6e707b;
+  --ft-text:#f5f5f8;--ft-muted:#c0c1cc;--ft-focus:#ffab82;
+  --ft-accent:#ffac8a;--ft-accent-soft:#3c2924;--ft-accent-solid:#ad380f;
+  --ft-success:#91e5bc;--ft-success-soft:#1e352c;--ft-success-solid:#126044;
+  --ft-warning:#fbd28a;--ft-warning-soft:#392e1d;--ft-warning-solid:#805015;
+  --ft-error:#ffafb7;--ft-error-soft:#392329;--ft-error-solid:#9e283c;
+  --ft-info:#b5d8ff;--ft-info-soft:#222f42;--ft-info-solid:#24588f;
+  --ft-violet:#e2c4ff;--ft-violet-soft:#332741;--ft-violet-solid:#65418b;
+  --ft-on-solid:#fff;--ft-radius:10px;--ft-card-radius:14px;
+  --ft-font:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:var(--ft-page);color:var(--ft-text);color-scheme:dark;
+  font:400 16px/1.45 var(--ft-font);overflow-wrap:anywhere;
+}
+body.ft-ui[data-theme="light"]{
+  --ft-page:#f4f4f6;--ft-panel:#fff;--ft-raised:#ececf0;--ft-line:#858793;
+  --ft-text:#202127;--ft-muted:#535563;--ft-focus:#9f300c;
+  --ft-accent:#982c0b;--ft-accent-soft:#ffebe3;
+  --ft-success:#14573c;--ft-success-soft:#e4f6ec;
+  --ft-warning:#69410d;--ft-warning-soft:#fff1d7;
+  --ft-error:#902237;--ft-error-soft:#fde9ee;
+  --ft-info:#234f81;--ft-info-soft:#e6f0fd;
+  --ft-violet:#563479;--ft-violet-soft:#f2e9ff;
+  color-scheme:light;
+}
+.ft-ui #root{background:var(--ft-page);color:var(--ft-text);min-height:100vh}
+.ft-ui :where(button,input,select,textarea){
+  font:inherit;color:var(--ft-local-text,var(--ft-text));background:var(--ft-panel);
+  border:1px solid var(--ft-line);border-radius:var(--ft-radius);
+  box-shadow:none;max-inline-size:100%;min-inline-size:0;line-height:1.3;
+}
+.ft-ui :where(button){font-size:14px;font-weight:700;padding:7px 10px;white-space:normal;cursor:pointer}
+.ft-ui :where(button:disabled){cursor:default}
+.ft-ui :where(input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"]),select,textarea){
+  font-size:16px;padding:8px 10px;
+}
+.ft-ui :where(button,input,select,textarea,a):focus-visible{outline:2px solid var(--ft-focus)!important;outline-offset:2px}
+.ft-ui :where(input,textarea)::placeholder{color:var(--ft-muted)!important;opacity:1}
+.ft-ui :where(a){color:var(--ft-local-accent,var(--ft-accent))}
+.ft-ui :where(button,img,video){max-width:100%}
+.ft-ui :where(h1,h2,h3){line-height:1.22;font-weight:800}
+.ft-ui :where(h1){font-size:28px}
+.ft-ui :where(h2){font-size:24px}
+.ft-ui :where(h3){font-size:20px}
+.ft-ui .ft-app-header{gap:8px 12px;padding-inline:clamp(10px,3vw,18px)!important}
+.ft-ui .ft-app-header>*{min-width:0!important}
+.ft-ui .ft-app-header>:last-child{flex:0 1 52%}
+.ft-ui .ft-app-header>:last-child>div:last-child>button{min-width:0}
+.ft-ui .ft-main-nav{
+  display:grid!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  background:var(--ft-panel)!important;overflow:visible!important;
+}
+.ft-ui .ft-main-nav>button{
+  display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;
+  min-width:0;justify-self:stretch;gap:3px!important;padding:8px 2px 10px!important;
+  font-size:12px!important;line-height:1.2;border-radius:0!important;min-height:48px;
+}
+.ft-ui .ft-main-nav>button>span{font-size:20px!important;line-height:1.15}
+.ft-ui .ft-main-nav>button[aria-current="page"]{color:var(--ft-accent)!important;border-top:2px solid var(--ft-accent)!important;font-weight:800!important}
+@media(max-width:400px){
+  .ft-ui[data-theme="light"] .ft-main-nav{
+    grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.1fr) repeat(2,minmax(0,.9fr));
+  }
+}
+@media(max-width:420px){
+  .ft-ui .ft-main-nav:has(>:nth-child(6)){
+    grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+}
+.ft-ui .ft-tab-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.ft-ui .ft-tab-row>button{flex:1 1 122px;min-height:40px}
+@media(max-width:360px){.ft-ui .ft-tab-row>button{padding-inline:3px}}
+.ft-ui .ft-tab-row>button[aria-pressed="true"]{
+  background:var(--ft-accent-solid);color:var(--ft-on-solid);border-color:var(--ft-accent-solid);
+}
+.ft-ui .ft-live-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-bottom:6px}
+.ft-ui .ft-live-row>button{color:var(--ft-accent);border:0;background:transparent;padding:3px 0;text-align:left;text-decoration:underline}
+.ft-ui .ft-paired-fields{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px 8px;align-items:start;
+}
+.ft-ui .ft-paired-fields>div{
+  min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+}
+.ft-ui .ft-paired-fields>div>input,.ft-ui .ft-paired-fields>div>div{margin-top:0!important}
+@supports(grid-template-rows:subgrid){
+  .ft-ui .ft-paired-fields>div{grid-row:span 4;grid-template-rows:subgrid}
+  .ft-ui .ft-paired-fields>div>input{grid-row:3}
+  .ft-ui .ft-paired-fields>div>div:last-child{grid-row:4}
+}
+.ft-ui .basic-session-options button[aria-pressed="true"],
+.ft-ui .ft-session-tab.ft-session-active{
+  background:var(--ft-accent-solid)!important;color:var(--ft-on-solid)!important;
+  border-color:var(--ft-focus)!important;
+}
+.ft-ui .ft-session-tab .ft-session-name{font-size:20px!important;font-weight:800!important}
+.ft-ui .ft-session-tab .ft-session-sub,.ft-ui .ft-series-warning,
+.ft-ui .ft-series-hint{font-size:12px!important}
+.ft-ui .ft-series-input,.ft-ui .basic-series-field input{font-size:16px!important;font-weight:800!important}
+.ft-ui .basic-session-label,.ft-ui .basic-series-title,.ft-ui .basic-series-field{font-size:12px}
+.ft-ui .basic-training-dose{font-size:14px}
+.ft-ui .basic-training-panel{border-radius:var(--ft-card-radius)}
 </style>
 </head>
-<body>
+<body class="ft-ui" data-theme="light">
 <div id="root"></div>
 <script>
-const {useState,useEffect,useMemo,createElement:h}=React;
+const {useState,useEffect,useMemo,createElement}=React;
+// Estándar visual Fuerza T. Este adaptador sólo normaliza estilos de elementos HTML.
+const ftVisualDark=document.body.dataset.theme==='dark';
+const ftVisualColors=new Map();
+function ftVisualColor(value){
+ if(typeof value!=='string')return null;
+ const key=value.trim().toLowerCase();
+ if(ftVisualColors.has(key))return ftVisualColors.get(key);
+ const hex=key.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+ const rgb=key.match(/^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)$/);
+ let result=null;
+ if(hex||rgb){
+  const h=hex&&(hex[1].length===3?Array.from(hex[1],c=>c+c).join(''):hex[1]);
+  const [r,g,b]=rgb?rgb.slice(1,4).map(Number):[0,2,4].map(i=>parseInt(h.slice(i,i+2),16));
+  const alpha=rgb?Number(rgb[4]??1):h.length===8?parseInt(h.slice(6),16)/255:1;
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),delta=max-min;
+  const hue=!delta?0:60*(max===r?(g-b)/delta:max===g?2+(b-r)/delta:4+(r-g)/delta);
+  const angle=(hue+360)%360;
+  const tone=delta<(max>=232&&min>=190?12:27)?'neutral':angle<12||angle>=337?'error':angle<25?'accent':angle<68?'warning':angle<173?'success':angle<262?'info':'violet';
+  result={max,min,alpha,tone};
+ }
+ ftVisualColors.set(key,result);
+ return result;
+}
+const ftVisualTones=['accent','success','warning','error','info','violet'];
+function ftVisualStyle(style,tag){
+ const v={...style};
+ const surfaceProp=v.backgroundColor!=null?'backgroundColor':'background';
+ const raw=v[surfaceProp],surface=ftVisualColor(raw);
+ let surfaceKind='';
+ if(surface&&surface.alpha>=.95){
+  if(surface.tone==='neutral'){
+   surfaceKind=surface.max>=249?'panel':surface.max<=20?'page':'raised';
+   v[surfaceProp]='var(--ft-'+surfaceKind+')';
+  }else{
+   const solid=surface.min<160&&surface.max-surface.min>=58;
+   surfaceKind=solid?'solid':surface.tone+'-soft';
+   v[surfaceProp]='var(--ft-'+surface.tone+(solid?'-solid':'-soft')+')';
+  }
+ }else if(surface&&surface.tone!=='neutral'&&surface.alpha>.1){
+  surfaceKind=surface.tone+'-soft';
+  v[surfaceProp]='var(--ft-'+surfaceKind+')';
+ }else if(typeof raw==='string'&&raw.startsWith('linear-gradient(')&&tag==='button'){
+  surfaceKind='solid';
+  v[surfaceProp]='var(--ft-accent-solid)';
+ }
+ if(surfaceKind){
+  v['--ft-local-text']=surfaceKind==='solid'?'var(--ft-on-solid)':'var(--ft-text)';
+  v['--ft-local-muted']=surfaceKind==='solid'?'var(--ft-on-solid)':'var(--ft-muted)';
+  for(const tone of ftVisualTones)v['--ft-local-'+tone]=surfaceKind==='solid'?'var(--ft-on-solid)':'var(--ft-'+tone+')';
+  v.color='var(--ft-local-text)';
+ }
+ const ink=ftVisualColor(style.color);
+ if(ink){
+  const quiet=ink.alpha<.95||(ftVisualDark?ink.max>=90&&ink.max<221:ink.max>=80&&ink.max<230);
+  const role=ink.tone==='neutral'?(quiet?'muted':'text'):ink.tone;
+  v.color='var(--ft-local-'+role+',var(--ft-'+role+'))';
+ }
+ const size=typeof v.fontSize==='number'?v.fontSize:/^\d+(\.\d+)?px$/.test(v.fontSize)?parseFloat(v.fontSize):null;
+ if(size!==null)v.fontSize=size<=11?12:size<=13?14:size<=16?16:size<=20?20:size<=26?24:size<=32?28:size;
+ if(typeof v.fontWeight==='number'||/^\d+$/.test(v.fontWeight)){
+  const weight=Number(v.fontWeight);
+  v.fontWeight=weight<=500?400:weight<=699?600:weight<=799?700:800;
+ }
+ if(['input','select','textarea'].includes(tag)&&v.border&&v.border!=='none')v.borderColor='var(--ft-line)';
+ if(v.borderRadius!=null&&['button','input','select','textarea'].includes(tag)){
+  const radius=parseFloat(v.borderRadius);
+  if(radius>0&&radius<20)v.borderRadius='var(--ft-radius)';
+ }
+ if(v.display==='grid'&&typeof v.gridTemplateColumns==='string'){
+  v.gridTemplateColumns=v.gridTemplateColumns.replace(/(?<![-.\w,(])\d+(?:\.\d+)?fr\b/g,(fraction,index,tracks)=>
+    tracks.lastIndexOf('(',index)>tracks.lastIndexOf(')',index)?fraction:'minmax(0,'+fraction+')');
+ }
+ if(v.display==='flex'&&v.flexDirection!=='column'&&v.alignItems==='center'&&v.justifyContent==='space-between'&&v.flexWrap==null){
+  v.flexWrap='wrap';
+ }
+ return v;
+}
+const ftVisualSvg=new Set(['svg','g','path','rect','line','polyline','polygon','circle','ellipse','text','defs','linearGradient','stop']);
+const h=(tag,props,...children)=>createElement(tag,typeof tag==='string'&&props?.style&&!ftVisualSvg.has(tag)
+ ?{...props,style:ftVisualStyle(props.style,tag)}:props,...children);
+
 
 // ── CONFIGURACIÓN ─────────────────────────────────────────────────────
 
@@ -495,7 +679,7 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
           h('div',{style:{fontSize:'18px',fontWeight:'800'}},clients.length+' asesorados')
         ),
         h('div',{style:{display:'flex',gap:'8px',alignItems:'center'}},
-          h('button',{onClick:abrirAlta,style:{background:G,color:'#fff',border:'none',borderRadius:'8px',padding:'8px 12px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},'+ Nuevo'),
+          h('button',{onClick:abrirAlta,style:{background:AC,color:'#fff',border:'none',borderRadius:'8px',padding:'8px 12px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},'+ Nuevo'),
           h('button',{onClick:()=>setSoloSinRevisar(s=>!s),style:{background:soloSinRevisar?O:'#F0F0F0',color:soloSinRevisar?'#fff':'#666',border:'none',borderRadius:'8px',padding:'6px 12px',fontSize:'11px',fontWeight:'700',cursor:'pointer'}},soloSinRevisar?'Sin revisar ✓':'Sin revisar'),
           h('button',{onClick:onRefresh,style:{background:'#111',color:'#fff',border:'none',borderRadius:'8px',padding:'8px 14px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},'↻')
         )
@@ -2529,23 +2713,17 @@ function CobrosPanel({maestra,pagos,onRefresh}){
   const [syncError,setSyncError]=useState('');
   const [pagosLive,setPagosLive]=useState(pagos||[]);
   const [masterLive,setMasterLive]=useState(maestra||[]);
-  const [localPagos,setLocalPagos]=useState({});
-  const hoy=new Date();hoy.setHours(0,0,0,0);
+  const hoy=ftCobrosFecha(ftCoachToday());
   const vista=new Date(hoy.getFullYear(),hoy.getMonth()+mesOffset,1);
   const periodo=ftCobrosPeriodo(vista);
-  const cierre=mesOffset<0?new Date(vista.getFullYear(),vista.getMonth()+1,0):(mesOffset===0?hoy:new Date(vista));
   const norm=x=>String(x||'').trim().toLowerCase();
   const montoVal=x=>{let s=String(x||'0').replace(/[^\d,.-]/g,'');if(s.includes(',')&&s.includes('.'))s=s.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');else s=s.replace(',','.');return Number(s)||0;};
   const moneda=x=>'$'+Math.round(x||0).toLocaleString('es-AR');
   const fmt=d=>d?d.toLocaleDateString('es-AR',{day:'numeric',month:'short'}):'—';
   const idDe=a=>String(a.AsesoradoID||'').trim();
-  const snapshot=(id,p)=>snapshotRows.find(r=>norm(r.AsesoradoID)===norm(id)&&String(r.Periodo)===p);
-  const findPago=(id,mes)=>pagosLive.find(p=>norm(p.AsesoradoID)===norm(id)&&String(p.MesNumero).trim()===String(mes))||null;
-  const pagoExiste=(id,mes)=>{
-    const k=id+'_'+mes;
-    if(localPagos[k]!==undefined)return localPagos[k];
-    return !!findPago(id,mes);
-  };
+  const cuotas=useMemo(()=>ftCobrosIndice(snapshotRows),[snapshotRows]);
+  const snapshot=(id,p)=>cuotas.get(norm(id)+'|'+p);
+  const findPago=(id,mes)=>pagosLive.find(p=>norm(p.AsesoradoID)===norm(id)&&Number(p.MesNumero)===mes)||null;
   const getFicha=id=>masterLive.find(a=>idDe(a)===id);
   function readBackend(){
     return Promise.all([
@@ -2579,29 +2757,31 @@ function CobrosPanel({maestra,pagos,onRefresh}){
   function serialMes(fecha){const d=ftCobrosFecha(fecha);return d?d.getFullYear()*12+d.getMonth():null;}
   function mesNum(a,v){const d=ftCobrosFecha(a.FechaInicio||a.FechaCobro);if(!d)return 0;return(v.getFullYear()*12+v.getMonth())-(d.getFullYear()*12+d.getMonth())+1;}
   function detalleMes(a,v){
-    const id=idDe(a),n=mesNum(a,v),per=ftCobrosPeriodo(v),registro=snapshot(id,per);
-    if(n<1)return {n:0,pagado:false,estado:'futuro',venc:null,precio:0,registro};
+    const id=idDe(a),per=ftCobrosPeriodo(v),registro=snapshot(id,per),desdeAlta=mesNum(a,v);
+    if(desdeAlta<1)return {n:0,pagado:false,estado:'futuro',venc:null,precio:0,registro};
+    const n=Number(registro?.MesNumero)>0?Number(registro.MesNumero):desdeAlta;
     const estadoFicha=norm(registro?.Estado||a.Estado||'Activo');
     const pausa=estadoFicha==='pausado';
     const baja=estadoFicha==='baja';
-    const noPaga=norm(registro?.CondicionCobro||((mesOffset>=0)?a.CondicionCobro:'')||'Paga')==='no paga';
+    const noPaga=norm((registro?registro.CondicionCobro:a.CondicionCobro)||'Paga')==='no paga';
     const base=ftCobrosFecha(a.FechaCobro)||ftCobrosFecha(a.FechaInicio);
     const dias=registro&&registro.DiaVencimiento?Number(registro.DiaVencimiento):(Number(a.DiaCobro)||base?.getDate());
     const venc=dias?ftCobrosVenc(v.getFullYear(),v.getMonth(),dias):null;
     const pagoReferencia=pagosLive.filter(p=>norm(p.AsesoradoID)===norm(id)&&montoVal(p.Monto)>0).sort((p,q)=>(Number(q.MesNumero)||0)-(Number(p.MesNumero)||0))[0];
     const pr=registro?montoVal(registro.Monto):(montoVal(a.PrecioCuota)||montoVal(pagoReferencia?.Monto));
-    const pagado=pagoExiste(id,n);
-    const limite=mesOffset<0?new Date(v.getFullYear(),v.getMonth()+1,0):mesOffset===0?hoy:new Date(v.getFullYear(),v.getMonth(),1);
+    const pagado=!!findPago(id,n);
+    const periodoHoy=ftCobrosPeriodo(hoy);
+    const limite=per<periodoHoy?new Date(v.getFullYear(),v.getMonth()+1,0):per===periodoHoy?hoy:new Date(v);
     const dif=venc?Math.round((Date.UTC(limite.getFullYear(),limite.getMonth(),limite.getDate())-Date.UTC(venc.getFullYear(),venc.getMonth(),venc.getDate()))/86400000):null;
-    const estado=baja?'baja':pausa?'pausado':noPaga?'nopaga':pagado?'pagado':!venc?'sinfecha':dif>0?'moroso':dif===0?'hoy':'pendiente';
+    const estado=pagado?'pagado':baja?'baja':pausa?'pausado':noPaga?'nopaga':!venc?'sinfecha':(dif>0||per<periodoHoy)?'moroso':dif===0?'hoy':'pendiente';
     return {n,pagado,estado,venc,precio:noPaga?0:pr,registro,pausa,baja,noPaga};
   }
   function deudaAnterior(a){
     const mesPrev=new Date(vista.getFullYear(),vista.getMonth()-1,1);
     const prev=detalleMes(a,mesPrev);
-    if(prev.n<1||prev.pausa||prev.baja||prev.noPaga||prev.pagado)return null;
+    if(ftCobrosPeriodo(mesPrev)>=ftCobrosPeriodo(hoy)||!prev.registro||prev.n<1||prev.pausa||prev.baja||prev.noPaga||prev.pagado||prev.precio<=0)return null;
     // Fecha de inicio, fecha de cobro y el MesNumero identifican una cuota; no usar fecha de pago para calcular el ciclo.
-    return {periodo:ftCobrosPeriodo(mesPrev),mes:prev.n,monto:prev.precio,consolidado:!!prev.registro};
+    return {periodo:ftCobrosPeriodo(mesPrev),mes:prev.n,monto:prev.precio,reconstruido:norm(prev.registro.Origen)==='reconstruido'};
   }
   function fichaAbrir(a){setFicha(idDe(a));setEdit({condicion:norm(a.CondicionCobro)==='no paga'?'No paga':'Paga',monto:String(a.PrecioCuota||''),fecha:String(Number(a.DiaCobro)||(ftCobrosFecha(a.FechaCobro)||ftCobrosFecha(a.FechaInicio))?.getDate()||''),estado:norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo',plan:norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online',desde:'actual'});setMsg('');}
   async function saveFicha(a){
@@ -2648,7 +2828,7 @@ function CobrosPanel({maestra,pagos,onRefresh}){
     if(!f.n||!idDe(a))return;
     if(!cobrosReady||syncError){setMsg('Primero actualizá el Apps Script de Cobros V2.');return;}
     if(desmarcar&&!window.confirm('¿Quitar el pago del mes '+f.n+' de '+a.Asesorado+'?'))return;
-    const id=idDe(a),key=id+'_'+f.n;
+    const id=idDe(a);
     setSaving(true);setMsg(desmarcar?'Quitando pago…':'Registrando pago…');
     try{
       const payload=desmarcar?{action:'eliminarPago',asesoradoId:id,mesNumero:f.n}:
@@ -2656,29 +2836,28 @@ function CobrosPanel({maestra,pagos,onRefresh}){
       await post(payload);
       await new Promise(r=>setTimeout(r,850));
       const data=await readBackend();
-      const found=(data.pa||[]).some(p=>norm(p.AsesoradoID)===norm(id)&&String(p.MesNumero)===String(f.n));
+      const found=(data.pa||[]).some(p=>norm(p.AsesoradoID)===norm(id)&&Number(p.MesNumero)===f.n);
       if(found===!!desmarcar)throw new Error('El cambio de pago todavía no fue confirmado por Sheets.');
-      setLocalPagos(p=>({...p,[key]:!desmarcar}));
       setMsg(desmarcar?'Pago desmarcado ✓':'Pago confirmado ✓');
     }catch(e){setMsg(String(e.message||e));}finally{setSaving(false);}
   }
-  const activos=masterLive.filter(a=>idDe(a)&&String(a.Asesorado||'').trim());
+  const activos=masterLive.filter(a=>idDe(a)&&String(a.Asesorado||'').trim()&&mesNum(a,vista)>0);
   const filas=activos.map(a=>{const d=detalleMes(a,vista);const deuda=deudaAnterior(a);return {a,d,deuda};}).sort((x,y)=>String(x.a.Asesorado).localeCompare(String(y.a.Asesorado),'es'));
   const morosos=filas.filter(f=>f.d.estado==='moroso');
   const tomorrow=new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate()+1);
   const venceManana=f=>!f.d.pagado&&!f.d.pausa&&!f.d.baja&&!f.d.noPaga&&f.d.venc?.getTime()===tomorrow.getTime();
   const pagosPeriodo=f=>pagosLive.filter(p=>norm(p.AsesoradoID)===norm(idDe(f.a))&&serialMes(p.FechaPago)===serialMes(vista));
   const venceHoy=filas.filter(venceManana);
-  const pagados=filas.filter(f=>pagosPeriodo(f).length);
+  const pagados=filas.filter(f=>f.d.pagado);
   const deudaPrev=filas.filter(f=>f.deuda);
-  const vis=filas.filter(f=>(subTab==='todos'||subTab==='moroso'&&f.d.estado==='moroso'||subTab==='hoy'&&venceManana(f)||subTab==='pagado'&&pagosPeriodo(f).length||subTab==='deuda'&&f.deuda)&&(!busqueda.trim()||norm(f.a.Asesorado).includes(norm(busqueda))));
+  const vis=filas.filter(f=>(subTab==='todos'||subTab==='moroso'&&f.d.estado==='moroso'||subTab==='hoy'&&venceManana(f)||subTab==='pagado'&&f.d.pagado||subTab==='deuda'&&f.deuda)&&(!busqueda.trim()||norm(f.a.Asesorado).includes(norm(busqueda))));
   const tabs=[['todos','Todos',filas.length],['moroso','Morosos',morosos.length],['hoy','Vence mañana',venceHoy.length],['deuda','Deuda anterior',deudaPrev.length],['pagado','Pagados',pagados.length]];
   const totalCobrado=filas.reduce((v,f)=>v+pagosPeriodo(f).reduce((n,p)=>n+montoVal(p.Monto),0),0);
   const totalPendiente=filas.reduce((v,f)=>v+(!f.d.pagado&&!f.d.pausa&&!f.d.baja&&!f.d.noPaga&&f.d.n>0?f.d.precio:0),0);
   const colores={nopaga:['#EFF6FF','#1D4ED8','No paga'],moroso:['#FEF2F2','#B91C1C','Moroso'],hoy:['#FFFBEB','#B45309','Vence hoy'],pendiente:['#F1F5F9','#475569','Pendiente'],pagado:['#F0FDF4','#15803D','Pagado'],pausado:['#F3F4F6','#64748B','Pausado'],baja:['#F3F4F6','#6B7280','Baja'],futuro:['#F1F5F9','#64748B','Aún no comenzó'],sinfecha:['#FEF2F2','#B91C1C','Sin fecha']};
   const btn=(label,click,bg='#111',color='#fff',border='none')=>h('button',{onClick:click,disabled:saving||!cobrosReady||!!syncError,style:{border,borderRadius:'8px',background:bg,color,padding:'9px 12px',fontWeight:'800',fontSize:'11px',cursor:'pointer',opacity:saving?.6:1}},label);
   return h('div',{style:{maxWidth:'480px',margin:'0 auto',padding:'12px 12px 90px'}},
-    h('div',{style:{marginBottom:'12px'}},h('div',{style:{fontSize:'20px',fontWeight:'900'}},'Cobros'),h('div',{style:{fontSize:'11px',color:'#777',marginTop:'3px'}},'Una cuota por mes · deuda previa visible hasta que se pague')),
+    h('div',{style:{marginBottom:'12px'}},h('div',{style:{fontSize:'20px',fontWeight:'900'}},'Cobros'),h('div',{style:{fontSize:'11px',color:'#777',marginTop:'3px'}},'Una cuota por mes · deuda del mes inmediatamente anterior')),
     h('div',{style:{marginBottom:'10px',display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}},
     ),
 
@@ -2696,8 +2875,8 @@ function CobrosPanel({maestra,pagos,onRefresh}){
         h('span',{style:{background:ci[0],color:ci[1],fontSize:'10px',fontWeight:'900',borderRadius:'20px',padding:'5px 8px',flexShrink:0}},ci[2])),
       d.n>0&&h('div',{style:{fontSize:'11px',color:'#555',marginTop:'9px'}},'Cuota '+d.n+(d.venc?' · vence '+fmt(d.venc):'')+(d.registro&&norm(d.registro.Cerrado)==='si'?' · al cierre: '+(norm(d.registro.PagoAlCierre)==='si'?'pagado':norm(d.registro.PagoAlCierre)==='no'?'pendiente':String(d.registro.PagoAlCierre||'sin dato')):'')),
 
-      subTab==='pagado'&&pagosPeriodo(f).map(p=>h('div',{key:p.MesNumero,style:{fontSize:11}},'Pago '+fmt(ftCobrosFecha(p.FechaPago))+' · cuota '+p.MesNumero+' · '+moneda(montoVal(p.Monto)))),
-      f.deuda&&h('div',{style:{marginTop:'7px',background:'#FEF2F2',border:'1px solid #FECACA',borderRadius:'8px',padding:'8px',fontSize:'11px',color:'#991B1B',fontWeight:'800'}},'Adeuda '+f.deuda.periodo+' · '+moneda(f.deuda.monto)+(f.deuda.consolidado?'':' · histórico reconstruido')),
+      subTab==='pagado'&&f.d.pagado&&[findPago(idDe(a),d.n)].filter(Boolean).map(p=>h('div',{key:p.MesNumero,style:{fontSize:11}},'Pago '+fmt(ftCobrosFecha(p.FechaPago))+' · cuota '+p.MesNumero+' · '+moneda(montoVal(p.Monto)))),
+      f.deuda&&h('div',{style:{marginTop:'7px',background:'#FEF2F2',border:'1px solid #FECACA',borderRadius:'8px',padding:'8px',fontSize:'11px',color:'#991B1B',fontWeight:'800'}},'Adeuda '+f.deuda.periodo+' · '+moneda(f.deuda.monto)+(f.deuda.reconstruido?' · histórico reconstruido':'')),
       h('div',{style:{display:'flex',gap:'6px',marginTop:'10px',flexWrap:'wrap'}},
         d.n>0&&!d.pausa&&!d.baja&&!d.noPaga&&btn(d.pagado?'✓ Pagó · desmarcar':'✓ Pagó',()=>registrarPago(a,d,d.pagado),d.pagado?'#EAF7F2':'#111',d.pagado?'#15803D':'#fff'),
         btn(open?'Cerrar':'Editar',()=>open?setFicha(null):fichaAbrir(a),'#F3F4F6','#333'),
@@ -2723,6 +2902,20 @@ function CobrosPanel({maestra,pagos,onRefresh}){
       )
     );})
   );
+}
+function ftCobrosIndice(rows){
+  const index=new Map();
+  for(const row of rows){
+    const raw=String(row.Periodo??'').trim(),date=ftCobrosFecha(row.Periodo);
+    const periodo=/^\d{4}-\d{2}$/.test(raw)?raw:date&&ftCobrosPeriodo(date);
+    const id=String(row.AsesoradoID||'').trim().toLowerCase();
+    if(!periodo||!id)continue;
+    const key=id+'|'+periodo,prev=index.get(key);
+    const closed=r=>String(r.Cerrado||'').trim().toLowerCase()==='si';
+    const updated=r=>new Date(r.Actualizado||0).getTime()||0;
+    if(!prev||(closed(row)===closed(prev)?updated(row)>=updated(prev):closed(row)))index.set(key,row);
+  }
+  return index;
 }
 function ftCobrosPeriodo(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
 function ftCobrosFecha(v){
@@ -3609,7 +3802,7 @@ function FtOfLiveWeek({onSelect}){
    return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',read);};
  },[]);
  return h('div',null,status&&h('p',{role:'status'},status),rows.map(r=>h('div',{key:r.id,style:card},
-   h('button',{onClick:()=>onSelect(r.name),style:{fontWeight:800}},r.name),h('span',{style:{marginLeft:8,fontSize:11}},ftCoachWeekLabel(r.monday,1).replace('Semana 1','Semana '+ftCoachSem(r.sem))),
+   h('div',{className:'ft-live-row'},h('button',{onClick:()=>onSelect(r.name),style:{fontWeight:800}},r.name),h('span',{style:{fontSize:11}},ftCoachWeekLabel(r.monday,1).replace('Semana 1','Semana '+ftCoachSem(r.sem)))),
    h('div',null,r.performed+'/'+r.planned+' sesiones realizadas · '+r.resolved+' sesiones registradas'),
    h('div',null,r.complete+'/'+r.elapsed+' días transcurridos completos · '+r.complete+'/6 días de la semana'),
    h('div',{style:{fontSize:11,color:'#666'}},r.stamp?'Último guardado: '+(String(r.stamp).includes('T')?new Date(r.stamp).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):r.stamp):'Sin guardado recibido'))));
@@ -3617,7 +3810,7 @@ function FtOfLiveWeek({onSelect}){
 function FtOfAnalysis(props){
  const [live,setLive]=useState(true);
  return h('section',{style:{maxWidth:480,margin:'auto',padding:12,paddingBottom:60}},
-   h('nav',{style:{display:'flex',gap:6,marginBottom:7}},h('button',{onClick:()=>setLive(true),'aria-pressed':live},'Semana en curso'),
+   h('nav',{className:'ft-tab-row'},h('button',{onClick:()=>setLive(true),'aria-pressed':live},'Semana en curso'),
      h('button',{onClick:()=>setLive(false),'aria-pressed':!live},'Reporte cerrado')),
    live?h(FtOfLiveWeek,{onSelect:props.onSelect}):h(FTV9AnalisisSemanal,props));
 }
@@ -3956,9 +4149,9 @@ function App(){
       appTab==='vids'&&h(VideosGlobal,{onSelect:setSelected,maestra,rutinas,ejercicios}),
       appTab==='cobros'&&h(CobrosPanel,{maestra,pagos,onRefresh:loadData})
     ),
-    h('div',{style:{position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:'480px',background:'#fff',borderTop:'1px solid rgba(0,0,0,0.08)',display:'flex',zIndex:20}},
+    h('div',{className:'ft-main-nav',style:{position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:'480px',background:'#fff',borderTop:'1px solid rgba(0,0,0,0.08)',display:'flex',zIndex:20}},
       [{v:'lista',l:'Asesorados',ic:'👥'},{v:'semv2',l:'Análisis',ic:'✓'},{v:'mensualv2',l:'Mensual',ic:'📆'},{v:'vids',l:'Videos',ic:'🎬'},{v:'cobros',l:'Cobros',ic:'💰'}].map(t=>
-        h('button',{key:t.v,onClick:()=>setAppTab(t.v),style:{flex:1,padding:'10px 2px 14px',fontSize:'10px',background:'none',border:'none',borderTop:appTab===t.v?'2px solid #111':'2px solid transparent',cursor:'pointer',display:'flex',flexDirection:'column',alignItems:'center',gap:'2px',color:appTab===t.v?'#111':'#999',fontWeight:appTab===t.v?'700':'400'}},h('span',{style:{fontSize:'18px'}},t.ic),t.l)
+        h('button',{key:t.v,onClick:()=>setAppTab(t.v),'aria-current':appTab===t.v?'page':undefined,style:{flex:1,padding:'10px 2px 14px',fontSize:'10px',background:'none',border:'none',borderTop:appTab===t.v?'2px solid #111':'2px solid transparent',cursor:'pointer',display:'flex',flexDirection:'column',alignItems:'center',gap:'2px',color:appTab===t.v?'#111':'#999',fontWeight:appTab===t.v?'700':'400'}},h('span',{style:{fontSize:'18px'}},t.ic),t.l)
       )
     )
   );
