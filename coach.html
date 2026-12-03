@@ -310,6 +310,20 @@ const card={background:'#fff',border:'1px solid rgba(0,0,0,0.09)',borderRadius:'
 const lbl={fontSize:'10px',color:'#999',fontWeight:'600',textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:'6px'};
 const inp={width:'100%',padding:'10px 12px',border:'1.5px solid rgba(0,0,0,0.1)',borderRadius:'8px',fontSize:'13px',color:'#111',background:'#fff',fontFamily:'inherit',outline:'none'};
 
+async function ftCoachLoadWeekSource(action){
+  try{
+    const response=await fetch(SCRIPT_URL+'?action='+action,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    const rows=await response.json();
+    if(!Array.isArray(rows))throw new Error('Respuesta inválida');
+    return rows;
+  }catch(error){
+    const sheet=action==='asesorados'?'Asesorados':'Rutinas';
+    throw new Error('No se pudo leer '+sheet+' desde Sheets.');
+  }
+}
+function ftCoachAsesoradoId(row){return String(row?.AsesoradoID??'').trim().toLowerCase();}
+
 // ── RELOJ CANÓNICO DE SEMANAS ────────────────────────────────────────
 // Fuente: Asesorados.FechaInicio (enriquecida en rutina). SemanID es histórico, no reloj actual.
 function ftParseFechaInicio(value){
@@ -326,11 +340,14 @@ function ftParseFechaInicio(value){
   else {var t=new Date(raw);if(!isNaN(t.getTime()))d=t;}
   return d&&!isNaN(d.getTime())?d:null;
 }
-function ftCurrentWeek(r){
-  var d=ftParseFechaInicio(r&&r.FechaInicio);if(!d)return 0;
-  var dow=(d.getDay()+6)%7;d=new Date(d);d.setDate(d.getDate()-dow);d.setHours(0,0,0,0);
-  var z=new Date();z.setHours(0,0,0,0);
-  return Math.max(1,Math.floor((z-d)/(7*86400000))+1);
+function ftCurrentWeek(r, hoy=ftCoachToday()){
+  const inicio=ftParseFechaInicio(r?.FechaInicio);
+  const actual=ftParseFechaInicio(hoy);
+  if(!inicio||!actual)return 0;
+  const lunes=inicio.getDate()-(inicio.getDay()+6)%7;
+  const desde=Date.UTC(inicio.getFullYear(),inicio.getMonth(),lunes);
+  const hasta=Date.UTC(actual.getFullYear(),actual.getMonth(),actual.getDate());
+  return Math.max(1,Math.floor((hasta-desde)/(7*86400000))+1);
 }
 function ftBlockWeek(r){var w=ftCurrentWeek(r),bi=parseInt(r&&r.BloqueInicio)||1;return w?Math.max(1,w-bi+1):0;}
 // Estado nutricional canónico: confirmado manda; recomendado sólo es fallback. Nunca inferir desde Dietas/reportes.
@@ -2414,18 +2431,7 @@ function ftLeerSesionPautada(rutina,letra,catalogo){
 function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
   const norm=x=>String(x||'').trim().toLowerCase();
   const normB=b=>{var n=norm(b).normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(n==='hibrido')return'hibrido';if(n.includes('fuerza'))return'fuerza';if(n.includes('intensidad'))return'intensidad';if(n.includes('rehab'))return'rehabilitacion';if(n.includes('volumen'))return'volumen';return'base';};
-  // Semana actual del asesorado (desde FechaInicio, misma fórmula que la app: ancla al lunes)
-  const semActual=(()=>{
-    const fi=String((rutina&&rutina.FechaInicio)||'').trim();
-    if(!fi)return null;
-    const d=ftParseFechaInicio(fi);
-    if(!d)return null;
-    const day=d.getDay();const diff=(day===0?-6:1-day);
-    const lunes=new Date(d);lunes.setDate(d.getDate()+diff);
-    const hoy=new Date();hoy.setHours(0,0,0,0);
-    const semanas=Math.floor((hoy-lunes)/(7*24*60*60*1000))+1;
-    return semanas>0?semanas:1;
-  })();
+  const semActual=ftCurrentWeek(rutina)||null;
   // Precargar si ya tiene rutina
   const yaExiste=!!(rutina&&rutina.Asesorado);
   const [bloque,setBloque]=useState(yaExiste?normB(rutina.Bloque):'base');
@@ -2629,7 +2635,7 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
               h('div',{style:{fontSize:'11px',color:'#047857',lineHeight:'1.4'}},'Para que arranque en la semana 1 de este bloque (test/pauta inicial), poné '+semActual+'.'),
               h('button',{onClick:()=>setBloqueInicio(semActual),style:{marginTop:'6px',background:G,color:'#fff',border:'none',borderRadius:'6px',padding:'5px 10px',fontSize:'11px',fontWeight:'700',cursor:'pointer'}},'Iniciar bloque esta semana ('+semActual+')')
             )
-          :h('div',{style:{fontSize:'11px',color:'#999',marginBottom:'6px'}},'No se pudo calcular la semana actual (falta FechaInicio). Poné el número de la semana actual del asesorado.'),
+          :h('div',{style:{fontSize:'11px',color:'#999',marginBottom:'6px'}},'No se pudo calcular la semana actual. Revisá que FechaInicio en Asesorados sea una fecha válida.'),
         h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
           h('input',{type:'number',value:bloqueInicio,onChange:e=>setBloqueInicio(parseInt(e.target.value)||1),style:{width:'80px',padding:'8px',border:'1px solid rgba(0,0,0,0.15)',borderRadius:'8px',fontSize:'14px',textAlign:'center'}}),
           semActual!==null&&h('span',{style:{fontSize:'11px',color:'#999'}},'→ arranca en semana '+Math.max(1,semActual-bloqueInicio+1)+' del bloque')
@@ -4022,9 +4028,9 @@ function App(){
     Promise.all([
       fetch(SCRIPT_URL+'?action=reportes').then(r=>r.json()).catch(()=>[]),
       fetch(SCRIPT_URL+'?action=historicoMediciones').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=rutinas').then(r=>r.json()).catch(()=>[]),
+      ftCoachLoadWeekSource('rutinas'),
       fetch(SCRIPT_URL+'?action=decisiones').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=asesorados').then(r=>r.json()).catch(()=>[]),
+      ftCoachLoadWeekSource('asesorados'),
       fetch(SCRIPT_URL+'?action=videos').then(r=>r.json()).catch(()=>[]),
       fetch(SCRIPT_URL+'?action=ejercicios').then(r=>r.json()).catch(()=>[]),
       fetch(SCRIPT_URL+'?action=diagnosticos').then(r=>r.json()).catch(()=>[]),
@@ -4045,9 +4051,9 @@ function App(){
       });});
       const grouped={};
       reportes=(reportes||[]).map(ftV7AugmentMeasures);
-      const peopleById=new Map((asesorados||[]).map(a=>[String(a.AsesoradoID),a]));
+      const peopleById=new Map(asesorados.filter(ftCoachAsesoradoId).map(a=>[ftCoachAsesoradoId(a),a]));
       (reportes||[]).forEach(row=>{
-        const person=peopleById.get(String(row.AsesoradoID||''));
+        const person=peopleById.get(ftCoachAsesoradoId(row));
         if(!person)return;
         const name=String(person.Asesorado||'').trim();
         if(!grouped[name])grouped[name]=[];
@@ -4075,7 +4081,7 @@ function App(){
         return d&&String(d.Template||'').trim()!=='' ? d.Template : (r.Template||'');
       };
       const rutsEnriquecidas=(ruts||[]).map(r=>{
-        const f=peopleById.get(String(r.AsesoradoID||''));
+        const f=peopleById.get(ftCoachAsesoradoId(r));
         if(!f)return Object.assign({},r,{Template:templateDe(r,null)}); // fallback + template de dieta
         const pref=(campoFicha,campoRut)=>{
           if(f[campoFicha]!==undefined&&String(f[campoFicha]).trim()!=='')return f[campoFicha];
@@ -4088,7 +4094,7 @@ function App(){
           Altura:pref('Altura','Altura'),
           PesoRef:pref('PesoRef','PesoRef'),
           Objetivo:pref('Objetivo','Objetivo'),
-          FechaInicio:pref('FechaInicio','FechaInicio'),
+          FechaInicio:ftParseFechaInicio(f.FechaInicio)?f.FechaInicio:r.FechaInicio,
           Nivel:pref('Plan','Nivel'),
           Estado:f.Estado||'',
           AsesoradoID:f.AsesoradoID||'',
@@ -4131,7 +4137,7 @@ function App(){
       setSeguimiento(Array.isArray(segData)?segData:[]);
       setPhaseRows(Array.isArray(phaseData)?phaseData:[]);
       setData(grouped);setRutinas(rutsCompletas);setDecisiones(decs||[]);
-    }).catch(()=>setError('Error al cargar datos.')).finally(()=>setLoading(false));
+    }).catch(error=>setError(error.message||'Error al cargar datos.')).finally(()=>setLoading(false));
   };
   useEffect(()=>{loadData();},[]);
   if(loading)return h('div',{style:{maxWidth:'480px',margin:'0 auto',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:'100vh',background:'#fff'}},h('div',{style:{fontSize:'14px',color:'#999'}},'Cargando datos...'));
