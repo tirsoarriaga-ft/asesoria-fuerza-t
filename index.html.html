@@ -88,10 +88,22 @@ body.ft-ui[data-theme="light"]{
 .ft-ui :where(h1){font-size:28px}
 .ft-ui :where(h2){font-size:24px}
 .ft-ui :where(h3){font-size:20px}
-.ft-ui .ft-app-header{gap:8px 12px;padding-inline:clamp(10px,3vw,18px)!important}
-.ft-ui .ft-app-header>*{min-width:0!important}
-.ft-ui .ft-app-header>:last-child{flex:0 1 52%}
-.ft-ui .ft-app-header>:last-child>div:last-child>button{min-width:0}
+.ft-ui .ft-app-header{
+  display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+  gap:8px;align-items:start;padding:14px clamp(10px,3vw,18px);
+}
+.ft-ui .ft-header-info,.ft-ui .ft-header-actions{min-width:0}
+.ft-ui .ft-header-actions{
+  justify-self:end;display:flex;flex-direction:column;align-items:stretch;
+  width:100%;max-width:250px;gap:4px;
+}
+.ft-ui .ft-week-nav{
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;
+}
+.ft-ui .ft-week-nav>button{min-width:0;padding-inline:2px!important}
+.ft-ui .ft-week-nav:has(>:nth-child(3)){
+  grid-template-columns:minmax(0,1fr) minmax(0,.76fr) minmax(0,1.12fr);
+}
 .ft-ui .ft-main-nav{
   display:grid!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
   background:var(--ft-panel)!important;overflow:visible!important;
@@ -146,9 +158,19 @@ body.ft-ui[data-theme="light"]{
 .ft-ui .basic-session-label,.ft-ui .basic-series-title,.ft-ui .basic-series-field{font-size:12px}
 .ft-ui .basic-training-dose{font-size:14px}
 .ft-ui .basic-training-panel{border-radius:var(--ft-card-radius)}
+/* Delimitación de fichas, series y celdas de Personalizada. */
+.ft-personalizada{--ft-card-line:rgba(255,255,255,.48)}
+.ft-personalizada :is(.ft-card-dark,.ft-series-warning,.ft-trend-chart,.ft-log-field,td,th){
+  border:1px solid var(--ft-card-line);
+}
+.ft-personalizada .ft-log-field{border-radius:var(--ft-radius);padding:7px}
+.ft-personalizada .ft-log-options>button,
+.ft-personalizada :is(input:not([type="hidden"],[type="checkbox"],[type="radio"],[type="range"]),select,textarea):not(:focus){
+  border:1px solid var(--ft-card-line)!important;
+}
 </style>
 </head>
-<body class="ft-ui" data-theme="dark">
+<body class="ft-ui ft-personalizada" data-theme="dark">
 <div id="root"></div>
 <script id="ft-boot-diag">
 (function(){
@@ -231,6 +253,11 @@ function ftVisualStyle(style,tag){
   v['--ft-local-muted']=surfaceKind==='solid'?'var(--ft-on-solid)':'var(--ft-muted)';
   for(const tone of ftVisualTones)v['--ft-local-'+tone]=surfaceKind==='solid'?'var(--ft-on-solid)':'var(--ft-'+tone+')';
   v.color='var(--ft-local-text)';
+ }
+ // Delimitar contenedores con superficie propia, incluidos avisos y series.
+ if(surfaceKind&&Number.parseFloat(v.borderRadius)>0&&['div','section','article','li','details'].includes(tag)){
+  if(!v.border||v.border==='none'||v.border===0)v.border='1px solid var(--ft-card-line)';
+  else v.borderColor='var(--ft-card-line)';
  }
  const ink=ftVisualColor(style.color);
  if(ink){
@@ -3082,10 +3109,10 @@ function MiSemana({nut,setNut,hab,setHab,setSaved,pp,pc,cfg,nutriConfirmado,onEn
   useEffect(()=>setShowPending(false),[wk.id]);
   const setH=(patch)=>{setHab(Object.assign({},hab,patch));setSaved(false);};
   const setDay=(i,patch)=>{const a=daily.map((d,j)=>j===i?Object.assign({},d,patch,{ftTouched:[...new Set([...(d.ftTouched||[]),...Object.keys(patch)])]}):d);setH({dailyV5:a});};
-  const chips=(items,value,onChange)=>h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'7px'}},items.map(it=>{const v=Array.isArray(it)?it[0]:it,l=Array.isArray(it)?it[1]:it,sel=value===v;return h('button',{key:v,type:'button',onClick:()=>onChange(sel?'':v),style:{padding:'7px 10px',borderRadius:'18px',border:'1px solid '+(sel?AC:'rgba(0,0,0,.12)'),background:sel?AC:'#fff',color:sel?'#fff':'#555',fontSize:'11px',fontWeight:'800',cursor:'pointer'}},l);}));
+  const chips=(items,value,onChange)=>h('div',{className:'ft-log-options',style:{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'7px'}},items.map(it=>{const v=Array.isArray(it)?it[0]:it,l=Array.isArray(it)?it[1]:it,sel=value===v;return h('button',{key:v,type:'button',onClick:()=>onChange(sel?'':v),style:{padding:'7px 10px',borderRadius:'18px',border:'1px solid '+(sel?AC:'rgba(0,0,0,.12)'),background:sel?AC:'#fff',color:sel?'#fff':'#555',fontSize:'11px',fontWeight:'800',cursor:'pointer'}},l);}));
   const cleanNum=v=>String(v??'').replace(',','.').replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1');
   const numInput=(value,onChange,placeholder)=>h('input',{type:'text',inputMode:'decimal',value:value??'',placeholder,onChange:e=>onChange(cleanNum(e.target.value)),style:{...inp,marginTop:'6px'}});
-  const measure=(d,i,label,key,unit,notValue,placeholder)=>h('div',{id:'ft-registro-'+i+'-'+({weight:'peso',waist:'cintura',sleepHours:'sueño',water:'agua'})[key]},
+  const measure=(d,i,label,key,unit,notValue,placeholder)=>h('div',{className:'ft-log-field',id:'ft-registro-'+i+'-'+({weight:'peso',waist:'cintura',sleepHours:'sueño',water:'agua'})[key]},
     h('div',{style:{fontSize:'11px',fontWeight:'800'}},label),
     numInput(d[key],v=>setDay(i,{[key]:v,[key+'Status']:v?'valor':'',closed:false}),placeholder),
     chips([[notValue,notValue==='no_medi'?'No me medí':key==='water'?'No tomé agua':'No dormí']],d[key+'Status']===notValue?notValue:'',v=>setDay(i,{[key+'Status']:v,[key]:v?'':d[key],closed:false}))
@@ -3132,7 +3159,7 @@ function MiSemana({nut,setNut,hab,setHab,setSaved,pp,pc,cfg,nutriConfirmado,onEn
         ))):h('div',{style:{marginTop:10}},'Comidas · sin pauta vigente para este día'),
         h('div',{className:'ft-paired-fields',style:{marginTop:'13px'}},
           measure(d,i,'💧 Agua (L)','water','L','no_tome','ej. 2,5'),
-          h('div',{id:'ft-registro-'+i+'-caminata'},h('div',{style:{fontSize:'11px',fontWeight:'800'}},'🚶 Caminata / actividad'),
+          h('div',{className:'ft-log-field',id:'ft-registro-'+i+'-caminata'},h('div',{style:{fontSize:'11px',fontWeight:'800'}},'🚶 Caminata / actividad'),
             chips([['km','Km'],['min','Minutos']],d.stepsUnit||'km',v=>setDay(i,{stepsUnit:v||'km',closed:false})),
             numInput(d.steps,v=>setDay(i,{steps:v,stepsStatus:v?'valor':'',closed:false}),'Cantidad'),
             chips([['no_camine','No caminé']],d.stepsStatus,v=>setDay(i,{stepsStatus:v,steps:v?'':d.steps,closed:false})))
@@ -4778,8 +4805,8 @@ function App(){
       ),
       h('button',{onClick:dismissInstall,style:{background:'none',border:'none',color:'rgba(255,255,255,0.7)',fontSize:'18px',cursor:'pointer',padding:'0',flexShrink:0}},'×')
     ),
-    h('div',{ref:ftObserveHeader,className:'ft-app-header',style:{background:'#0A0A0A',padding:'14px 18px',position:'sticky',top:0,zIndex:10,display:'flex',justifyContent:'space-between',alignItems:'center'}},
-      h('div',null,
+    h('div',{ref:ftObserveHeader,className:'ft-app-header',style:{background:'#0A0A0A',position:'sticky',top:0,zIndex:10}},
+      h('div',{className:'ft-header-info'},
         h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.35)',fontWeight:'700',letterSpacing:'0.12em',textTransform:'uppercase'}},'Fuerza T'),
         h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
           h('div',{style:{fontSize:'18px',fontWeight:'900',color:'#fff'}},user),
@@ -4789,7 +4816,7 @@ function App(){
         h('div',{style:{fontSize:'11px',color:'#bbb'}},'Sem '+(wk.num||1)+' total'),
         h('div',{style:{fontSize:'11px',color:'#bbb'}},ftWeekRange(wk))
       ),
-      h('div',{style:{display:'flex',flexDirection:'column',gap:'4px',alignItems:'flex-end',minWidth:'160px'}},
+      h('div',{className:'ft-header-actions'},
         saveErrors.length>0&&h('div',{style:{background:'#FEF2F2',border:'1px solid #FECACA',borderRadius:'10px',padding:'8px 10px',marginBottom:'2px',width:'100%'}},
           h('div',{style:{fontSize:'11px',fontWeight:'700',color:'#DC2626',marginBottom:'4px'}},'Estado del guardado'),
           saveErrors.map((e,i)=>h('div',{key:i,style:{fontSize:'10px',color:'#DC2626',lineHeight:'1.4'}},e))
@@ -4798,9 +4825,9 @@ function App(){
         !weekLocked&&saved!==true&&h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.35)',lineHeight:'1.4',paddingTop:'4px',borderTop:'1px solid rgba(255,255,255,0.06)',marginTop:'2px'}},
           'Guardá lo que cargaste hasta ahora. Podés seguir completando la semana después.'
         ),
-        h('div',{style:{display:'flex',gap:'4px',width:'100%',marginTop:'2px'}},
+        h('div',{className:'ft-week-nav'},
           h('button',{onClick:prevWeek,disabled:(wk.num||1)<=1,style:{flex:1,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'600',cursor:(wk.num||1)<=1?'default':'pointer',border:'1px solid rgba(255,255,255,0.12)',background:'rgba(255,255,255,0.06)',color:(wk.num||1)<=1?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},'← Anterior'),
-          (wk.num||1)!==realWkNum&&h('button',{onClick:goToCurrent,style:{flex:1.15,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'800',cursor:'pointer',border:'1px solid '+AC,background:AC+'22',color:AC}},'Sem actual'),
+          h('button',{onClick:goToCurrent,disabled:(wk.num||1)===realWkNum,'aria-current':(wk.num||1)===realWkNum?'true':undefined,style:{flex:1.15,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'800',border:'1px solid '+AC,background:AC+'22',color:AC}},'Sem actual'),
           h('button',{onClick:newWeek,disabled:(wk.num||1)>=52,style:{flex:1,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'600',cursor:(wk.num||1)<52?'pointer':'default',border:'1px solid rgba(255,255,255,0.12)',background:'rgba(255,255,255,0.06)',color:(wk.num||1)<52?'rgba(255,255,255,0.8)':'rgba(255,255,255,0.2)'}},'Siguiente →')
         )
       )
