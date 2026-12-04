@@ -280,24 +280,41 @@ function ftFechaVigenciaRutina(fecha=new Date()){
  const partes=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(fecha);
  return ['year','month','day'].map(tipo=>partes.find(p=>p.type===tipo).value).join('-');
 }
-async function ftGuardarRutinaVerificada(payload,coincide){
+function ftRutinaCoincide(r,payload){
+ const id=x=>String(x??'').trim();
+ const normalizar=x=>id(x).toLowerCase();
+ const persona=payload.asesoradoId?id(r.AsesoradoID)===id(payload.asesoradoId):normalizar(r.Asesorado)===normalizar(payload.asesorado);
+ return persona&&id(r.PautaVersionId)===payload.versionId&&
+   ftMedISO(r.PautaVigenteDesde)===payload.vigenteDesde&&
+   Number(r.BloqueInicio)===Number(payload.bloqueInicio)&&
+   normalizar(r.Bloque)===normalizar(payload.bloque)&&
+   Number(r.NumSesiones)===Number(payload.numSesiones)&&
+   id(r.Series)===id(payload.series)&&
+   ['A','B','C','D','E'].every(letra=>{
+     const campo='Sesion'+letra;
+     const campoPost='sesion'+letra;
+     return id(r[campo])===id(payload[campoPost])&&
+       (!(campoPost+'Data' in payload)||id(r[campo+'Data'])===id(payload[campoPost+'Data']));
+   });
+}
+async function ftGuardarRutinaVerificada(payload){
  const body=JSON.stringify(payload);
  let resultado=null;
  try{
-   const respuesta=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body});
+   const respuesta=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,signal:AbortSignal.timeout(20000)});
    if(respuesta.ok)resultado=await respuesta.json();
  }catch(e){
    // La respuesta puede quedar inaccesible después de que Apps Script recibió el POST.
  }
  if(resultado?.ok===false)throw new Error(resultado.error||'Sheets rechazó la rutina.');
- if(resultado?.rutinaGuardada===true&&resultado.versionId===payload.versionId)return;
+ // La confirmación del POST no reemplaza la lectura de la pauta activa.
  for(let i=0;i<5;i++){
    if(i)await new Promise(resolve=>setTimeout(resolve,600));
    try{
-     const respuesta=await fetch(SCRIPT_URL+'?action=rutinas&_ts='+Date.now(),{cache:'no-store'});
+     const respuesta=await fetch(SCRIPT_URL+'?action=rutinas&_ts='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(5000)});
      if(!respuesta.ok)continue;
      const filas=await respuesta.json();
-     if(Array.isArray(filas)&&filas.some(coincide))return;
+     if(Array.isArray(filas)&&filas.some(r=>r&&ftRutinaCoincide(r,payload)))return;
    }catch(e){}
  }
  throw new Error('Sheets todavía no confirmó esta rutina. Conservá el editor abierto. Si reintentás sin cambiar la pauta, se usará la misma versión.');
@@ -1129,7 +1146,7 @@ function FTV9HabitosPanel({name,asesoradoId,rutina}){
   );
 }
 
-function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medicionesHistoricas,phaseRows,onRefresh,onBack}){
+function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnosticos,recargarDiagnosticos,decisiones,medicionesHistoricas,phaseRows,onRefresh,onBack}){
   const [tab,setTab]=useState('med');
   const [selEx,setSelEx]=useState(0);
   const [showBuilder,setShowBuilder]=useState(false);
@@ -1152,7 +1169,15 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
   // Link de diagnóstico para este asesorado
   const aseIdDiag=(rutina&&rutina.AsesoradoID)||(diagnostico&&diagnostico.AsesoradoID)||'';
   const linkDiag='https://asesoria-fuerza-t.vercel.app/diagnostico.html?ase='+aseIdDiag;
+  const consultandoDiag=estadoDiagnosticos==='cargando';
+  const errorDiag=estadoDiagnosticos==='error';
   const tieneDiag=!!(diagnostico&&String(diagnostico.EstadoDiag||'').trim());
+  const diagnosticoNoDisponible=consultandoDiag||errorDiag;
+  function avisoDiagnostico(){
+    return h('div',{role:'status',style:{...card,fontSize:'13px'}},
+      consultandoDiag?'Consultando Diagnósticos…':'No se pudo consultar Diagnósticos.',
+      errorDiag&&h('button',{onClick:recargarDiagnosticos,style:{marginLeft:'8px'}},'Reintentar'));
+  }
   const diagConfirmado=diagnostico&&String(diagnostico.EstadoDiag||'').toLowerCase()==='confirmado';
   const BLOQ_LABEL={base:'Base',rehabilitacion:'Rehabilitación',fuerza:'Fuerza',volumen:'Volumen',intensidad:'Intensidad',deporte:'Deporte'};
   const NUTRI_LABEL={deficitario:'Deficitario',adecuado:'Adecuado',deportivo:'Deportivo/Optimizado'};
@@ -1193,7 +1218,7 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
     const ultReporte=(weeks||[])[weeks.length-1]||null;
     return [
       {k:'Cliente creado',ok:has(rutina&&rutina.AsesoradoID)||has(name),nota:has(rutina&&rutina.AsesoradoID)?String(rutina.AsesoradoID):''},
-      {k:'Diagnóstico inicial',ok:!!(diagnostico&&String(diagnostico.EstadoDiag||'').toLowerCase()==='confirmado'),nota:diagnostico?(String(diagnostico.EstadoDiag||'').toLowerCase()==='enviado'?'recibido, sin confirmar':''):'pendiente'},
+      {k:'Diagnóstico inicial',ok:!!(diagnostico&&String(diagnostico.EstadoDiag||'').toLowerCase()==='confirmado'),nota:diagnostico?(String(diagnostico.EstadoDiag||'').toLowerCase()==='enviado'?'recibido, sin confirmar':'') :consultandoDiag?'consultando':errorDiag?'sin verificar':'pendiente'},
       {k:'Datos personales',ok:has(rutina&&rutina.Sexo)&&has(rutina&&rutina.Edad)&&has(rutina&&rutina.Altura),nota:'sexo · edad · altura'},
       {k:'Peso de referencia',ok:has(rutina&&rutina.PesoRef)||algunReporteCon('Peso'),nota:''},
       {k:'Cintura',ok:algunReporteCon('Cintura'),nota:''},
@@ -1632,7 +1657,9 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
         h('div',{onClick:()=>setShowDiag(s=>!s),style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'12px 14px',cursor:'pointer'}},
           h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
             h('span',{style:{fontSize:'13px',fontWeight:'800',color:'#111'}},'Diagnóstico inicial'),
-            diagConfirmado
+            diagnosticoNoDisponible
+              ?h('span',{style:{fontSize:'11px',color:'#64748B'}},consultandoDiag?'Consultando…':'Sin verificar')
+              :diagConfirmado
               ?h('span',{style:{background:'#EAF7F2',color:G,borderRadius:'20px',padding:'2px 8px',fontSize:'10px',fontWeight:'800'}},'Confirmado ✓')
               :tieneDiag
                 ?h('span',{style:{background:'#FEF9C3',color:'#854D0E',borderRadius:'20px',padding:'2px 8px',fontSize:'10px',fontWeight:'800'}},'Recibido — revisar')
@@ -1640,7 +1667,7 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
           ),
           h('span',{style:{color:'#ccc',fontSize:'14px'}},showDiag?'▲':'▼')
         ),
-        showDiag&&h('div',{style:{padding:'0 14px 14px'}},
+        showDiag&&(diagnosticoNoDisponible?avisoDiagnostico():h('div',{style:{padding:'0 14px 14px'}},
           // Link para generar/copiar
           !aseIdDiag
             ?h('div',{style:{fontSize:'11px',color:'#B42318',padding:'8px 0'}},'Este asesorado no tiene AsesoradoID en la hoja Asesorados. Cargalo para poder generar el link.')
@@ -1697,7 +1724,7 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
                   )
                 )
           )
-        )
+        ))
       ),
       // Alertas
       alerts.length>0&&h('div',{style:{marginBottom:'10px'}},
@@ -1769,8 +1796,8 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,decisiones,medic
       // TAB: SENSACIONES
       tab==='habitos'&&h(FTV9HabitosPanel,{name,asesoradoId:aseIdDiag,rutina}),
       tab==='dieta'&&h(FtOfficialDiet,{name,asesoradoId:aseIdDiag,rutina,onRefresh}),
-      tab==='diag'&&h(DiagnosticoPanel,{rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas,faseActiva}),
-      tab==='fase'&&h(FtPhasePanel,{name,rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas,phaseRows,onRefresh}),
+      tab==='diag'&&(diagnosticoNoDisponible?avisoDiagnostico():h(DiagnosticoPanel,{rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas,faseActiva})),
+      tab==='fase'&&(diagnosticoNoDisponible?avisoDiagnostico():h(FtPhasePanel,{name,rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas,phaseRows,onRefresh})),
       tab==='hist'&&h(FtOfHistory,{rutina,weeks,measurements:medicionesHistoricas}),
       tab==='cp'&&h('div',null,
         h('div',{style:{...card,background:'#0A0A0A',border:'none',marginBottom:'10px'}},
@@ -2579,15 +2606,7 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
     }
     payload.versionId=intentoGuardado.current.versionId;
     try{
-      await ftGuardarRutinaVerificada(payload,r=>{
-        const normName=x=>String(x||'').trim().toLowerCase();
-        return (payload.asesoradoId?String(r.AsesoradoID)===String(payload.asesoradoId):normName(r.Asesorado)===normName(name))&&
-          String(r.PautaVersionId)===payload.versionId&&Number(r.BloqueInicio)===Number(bloqueInicio)&&
-          String(r.Bloque||'').toLowerCase()===String(bloque).toLowerCase()&&
-          Number(r.NumSesiones)===Number(numSes)&&
-          letras.slice(0,numSes).every(l=>String(r['Sesion'+l]||'')===payload['sesion'+l]&&
-            (!payload['sesion'+l+'Data']||String(r['Sesion'+l+'Data']||'')===payload['sesion'+l+'Data']));
-      });
+      await ftGuardarRutinaVerificada(payload);
       setMsg('✓ Rutina actualizada y comprobada en Sheets.');
       if(onSaved)onSaved();
     }catch(err){setMsg(String(err.message||err));}
@@ -4012,7 +4031,9 @@ function App(){
   const [videos,setVideos]=useState([]);
   const [nutriResumen,setNutriResumen]=useState([]);
   const [ejercicios,setEjercicios]=useState([]); // hoja Ejercicios para el constructor de rutinas
-  const [diagnosticos,setDiagnosticos]=useState([]); // hoja Diagnosticos (Fase 3C)
+  const [diagnosticos,setDiagnosticos]=useState([]);
+  const [estadoDiagnosticos,setEstadoDiagnosticos]=useState('cargando');
+  const solicitudDiagnosticos=React.useRef(null);
   const [pagos,setPagos]=useState([]); // hoja Pagos (facturación)
   const [maestra,setMaestra]=useState([]); // hoja Asesorados (para cobros: FechaInicio, PrecioCuota, Plan)
   const [decisiones,setDecisiones]=useState([]);
@@ -4023,24 +4044,52 @@ function App(){
   const [selected,setSelected]=useState(null);
   const [error,setError]=useState(null);
   const [appTab,setAppTab]=useState('lista');
+  async function loadDiagnosticos(){
+    solicitudDiagnosticos.current?.abort();
+    const request=new AbortController();
+    solicitudDiagnosticos.current=request;
+    setEstadoDiagnosticos('cargando');
+    const timeout=setTimeout(()=>request.abort(),15000);
+    try{
+      const response=await fetch(SCRIPT_URL+'?action=diagnosticos',{signal:request.signal});
+      if(!response.ok)throw new Error('HTTP '+response.status);
+      const rows=await response.json();
+      if(!Array.isArray(rows))throw new Error('Respuesta inválida');
+      if(solicitudDiagnosticos.current!==request)return;
+      setDiagnosticos(rows);
+      setEstadoDiagnosticos('listo');
+    }catch(error){
+      if(solicitudDiagnosticos.current===request)setEstadoDiagnosticos('error');
+    }finally{
+      clearTimeout(timeout);
+    }
+  }
+  function loadPanelSource(action,fresh=false){
+    return fetch(SCRIPT_URL+'?action='+action+(fresh?'&_ts='+Date.now():''),{
+      signal:AbortSignal.timeout(20000),...(fresh?{cache:'no-store'}:{})
+    }).then(r=>r.json()).catch(error=>{
+      if(error.name==='TimeoutError'||error.name==='AbortError')throw new Error('La consulta '+action+' tardó demasiado.');
+      return [];
+    });
+  }
   const loadData=()=>{
     setLoading(true);setError(null);
+    loadDiagnosticos();
     Promise.all([
-      fetch(SCRIPT_URL+'?action=reportes').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=historicoMediciones').then(r=>r.json()).catch(()=>[]),
+      loadPanelSource('reportes'),
+      loadPanelSource('historicoMediciones'),
       ftCoachLoadWeekSource('rutinas'),
-      fetch(SCRIPT_URL+'?action=decisiones').then(r=>r.json()).catch(()=>[]),
+      loadPanelSource('decisiones'),
       ftCoachLoadWeekSource('asesorados'),
-      fetch(SCRIPT_URL+'?action=videos').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=ejercicios').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=diagnosticos').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=pagos').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=dietas').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=auditoriaNutriResumen').then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=devoluciones&_ts='+Date.now(),{cache:'no-store'}).then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=seguimiento&_ts='+Date.now(),{cache:'no-store'}).then(r=>r.json()).catch(()=>[]),
-      fetch(SCRIPT_URL+'?action=objetivosfase&_ts='+Date.now(),{cache:'no-store'}).then(r=>r.json()).catch(()=>[])
-    ]).then(([reportes,historicoRows,ruts,decs,asesorados,vids,ejs,diags,pagosData,dietasData,nutriData,devolData,segData,phaseData])=>{
+      loadPanelSource('videos'),
+      loadPanelSource('ejercicios'),
+      loadPanelSource('pagos'),
+      loadPanelSource('dietas'),
+      loadPanelSource('auditoriaNutriResumen'),
+      loadPanelSource('devoluciones',true),
+      loadPanelSource('seguimiento',true),
+      loadPanelSource('objetivosfase',true)
+    ]).then(([reportes,historicoRows,ruts,decs,asesorados,vids,ejs,pagosData,dietasData,nutriData,devolData,segData,phaseData])=>{
       setMedicionesHistoricas(Array.isArray(historicoRows)?historicoRows:[]);
       // Compatibilidad con encabezados históricos del Sheet: normalizar sin modificar la hoja.
       reportes=(reportes||[]).map(function(row){return Object.assign({},row,{
@@ -4130,7 +4179,6 @@ function App(){
       setVideos(vids||[]);
       setNutriResumen(Array.isArray(nutriData)?nutriData:(nutriData&&Array.isArray(nutriData.data)?nutriData.data:(nutriData&&Array.isArray(nutriData.rows)?nutriData.rows:[])));
       setEjercicios(ejs||[]);
-      setDiagnosticos(diags||[]);
       setPagos(pagosData||[]);
       setMaestra(asesorados||[]);
       setDevoluciones(Array.isArray(devolData)?devolData:[]);
@@ -4145,7 +4193,7 @@ function App(){
   if(selected){
     const rutSel=rutinas.find(r=>String(r.Asesorado||'').trim().toLowerCase()===selected.toLowerCase());
     const diagSel=(diagnosticos||[]).find(d=>String(d.Asesorado||'').trim().toLowerCase()===selected.toLowerCase()||(rutSel&&String(d.AsesoradoID||'').trim().toLowerCase()===String(rutSel.AsesoradoID||'').trim().toLowerCase()&&String(rutSel.AsesoradoID||'').trim()!==''));
-    return h(ClientDetail,{name:selected,weeks:data[selected]||[],rutina:rutSel,ejercicios,diagnostico:diagSel,decisiones:decisiones,phaseRows:phaseRows,medicionesHistoricas:medicionesHistoricas.filter(m=>String(m.AsesoradoID||'')===String(rutSel?.AsesoradoID||'')&&!!m.AsesoradoID),onRefresh:loadData,onBack:()=>setSelected(null)});
+    return h(ClientDetail,{name:selected,weeks:data[selected]||[],rutina:rutSel,ejercicios,diagnostico:diagSel,estadoDiagnosticos,recargarDiagnosticos:loadDiagnosticos,decisiones:decisiones,phaseRows:phaseRows,medicionesHistoricas:medicionesHistoricas.filter(m=>String(m.AsesoradoID||'')===String(rutSel?.AsesoradoID||'')&&!!m.AsesoradoID),onRefresh:loadData,onBack:()=>setSelected(null)});
   }
   return h('div',null,
     h('div',{style:{paddingBottom:'60px'}},
