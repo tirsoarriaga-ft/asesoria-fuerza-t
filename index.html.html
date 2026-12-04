@@ -312,37 +312,95 @@ function ftMedUnified(legacy,current){
  }
  return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
 }
-function ftMedLabel(date){return date.slice(8,10)+'/'+date.slice(5,7);}
-// Evolución corporal FT: cada marca representa una fecha real, sin recortar puntos.
+function ftMedDateLabel(date,full=false){
+ return date.slice(8,10)+'/'+date.slice(5,7)+(full?'/'+date.slice(0,4):'');
+}
+const FT_MED_DAY_MS=86400000;
+function ftMedRecentWindow(now=new Date()){
+ const localDate=now.toLocaleDateString('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'});
+ const today=Date.parse(localDate+'T00:00:00Z');
+ const weekday=(new Date(today).getUTCDay()+6)%7;
+ return {since:today-(weekday+21)*FT_MED_DAY_MS,today};
+}
 function FtMedTimeline({points,kind='p',dark=false}){
- const col=kind==='p'?'#21B789':'#5DA8F5', unit=kind==='p'?'kg':'cm', title=kind==='p'?'Peso':'Cintura';
- const arr=(points||[]).filter(v=>v&&/^\d{4}-\d{2}-\d{2}$/.test(v.date)&&Number.isFinite(v[kind]));
- const recent=arr.slice(-4),fg=dark?'#EDF0F4':'#1D252E',muted=dark?'#B9BBC7':'#64748B',grid=dark?'#3A3C45':'#E4E9EF';
- if(!arr.length)return h('div',{style:{fontSize:'12px',color:muted,padding:'20px 6px',textAlign:'center'}},'Sin mediciones registradas de '+title.toLowerCase()+'.');
- const first=arr[0],last=arr[arr.length-1],start=Date.parse(first.date+'T12:00:00Z'),end=Date.parse(last.date+'T12:00:00Z');
- const datespan=Math.max(1,end-start),vals=arr.map(x=>x[kind]),vmin=Math.min(...vals),vmax=Math.max(...vals),spread=Math.max(vmax-vmin,kind==='p'?.8:1.5),low=vmin-spread*.24,high=vmax+spread*.24;
- const W=350,H=198,L=37,R=14,T=17,B=34,iw=W-L-R,ih=H-T-B;
- const x=d=>L+((Date.parse(d+'T12:00:00Z')-start)/datespan)*iw;
- const y=v=>T+(high-v)/(high-low)*ih;
- const path=arr.map((r,i)=>(i?'L':'M')+x(r.date).toFixed(2)+' '+y(r[kind]).toFixed(2)).join(' ');
- const baseline=H-B, area=path+' L '+x(last.date).toFixed(2)+' '+baseline+' L '+x(first.date).toFixed(2)+' '+baseline+' Z';
- // Sólo 4 referencias temporales, ubicadas en marcas existentes. Cada punto tiene su fecha exacta.
- const labelIdx=[0,Math.round((arr.length-1)/3),Math.round((arr.length-1)*2/3),arr.length-1].filter((n,i,a)=>a.indexOf(n)===i);
- const delta=last[kind]-first[kind];const txt=v=>Number(v).toLocaleString('es-AR',{minimumFractionDigits:1,maximumFractionDigits:2});
- return h('div',{style:{marginTop:'6px'}},
-  h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap',marginBottom:'5px'}},
-   h('span',{style:{fontSize:'11px',color:muted}},arr.length+' mediciones · '+ftMedLabel(first.date)+' al '+ftMedLabel(last.date)),
-   h('span',{style:{fontSize:'12px',fontWeight:'800',color:fg}},txt(last[kind])+' '+unit+'  ',h('span',{style:{fontSize:'11px',color:muted,fontWeight:'600'}},'('+((delta>0)?'+':'')+txt(delta)+' '+unit+' total)'))
-  ),
-  h('svg',{viewBox:'0 0 '+W+' '+H,width:'100%',role:'img','aria-label':'Evolución de '+title.toLowerCase()+' con '+arr.length+' mediciones desde '+first.date+' hasta '+last.date,style:{display:'block',overflow:'visible',borderRadius:'11px',background:dark?'#25272D':'#FAFBFC'}},
-   [0,1,2,3,4].map((i)=>{const value=low+(high-low)*i/4;const yy=y(value);return h('g',{key:'grid'+i},h('line',{x1:L,y1:yy,x2:W-R,y2:yy,stroke:grid,strokeWidth:'.8',strokeDasharray:i===0?'':'3 4'}),h('text',{x:L-5,y:yy+3.5,textAnchor:'end',fontSize:'9.5',fill:muted},value.toFixed(1)));}),
-   h('path',{d:area,fill:col,opacity:'.10'}),
-   h('path',{d:path,fill:'none',stroke:col,strokeWidth:'2.7',strokeLinejoin:'round',strokeLinecap:'round'}),
-   arr.map((r,i)=>h('circle',{key:'p'+i,cx:x(r.date),cy:y(r[kind]),r:i===arr.length-1?4.3:arr.length>35?2.1:2.8,fill:col,stroke:dark?'#25272D':'#FAFBFC',strokeWidth:i===arr.length-1?2:0.8},h('title',null,r.date.slice(8,10)+'/'+r.date.slice(5,7)+'/'+r.date.slice(0,4)+' · '+txt(r[kind])+' '+unit))),
-   labelIdx.map((j,i)=>h('text',{key:'date'+i,x:x(arr[j].date),y:H-12,textAnchor:j===0?'start':j===arr.length-1?'end':'middle',fontSize:'10',fontWeight:'650',fill:muted},ftMedLabel(arr[j].date)))
-  ),
-  h('div',{style:{fontSize:'10px',fontWeight:'750',color:muted,marginTop:'8px',marginBottom:'5px',textTransform:'uppercase',letterSpacing:'.06em'}},'Últimas '+recent.length+' marcas'),
-  h('div',{style:{display:'grid',gridTemplateColumns:'repeat('+recent.length+', minmax(0,1fr))',gap:'6px'}},recent.map((r,i)=>h('div',{key:r.date,style:{border:'1px solid '+grid,background:dark?'#303139':'#F5F8FA',borderRadius:'9px',padding:'8px 4px',textAlign:'center'}},h('div',{style:{fontSize:'10px',color:muted,marginBottom:'3px'}},ftMedLabel(r.date)),h('div',{style:{fontSize:'12px',color:fg,fontWeight:'850'}},txt(r[kind])+' '+unit))))
+ const [selectedDate,setSelectedDate]=useState('');
+ const unit=kind==='p'?'kg':'cm',title=kind==='p'?'Peso':'Cintura';
+ const line=kind==='p'?(dark?'#65e0b6':'#087e63'):(dark?'#86c8ff':'#2467ad');
+ const background=dark?'#26272d':'#eef0f3',highlight=dark?'#553728':'#ffe1cc';
+ const ink=dark?'#edf0f4':'#334155',grid=dark?'#7b8290':'#a0acbb';
+ const surface=dark?'#1d1f24':'#fff';
+ const stamp=date=>Date.parse(date+'T00:00:00Z');
+ const arr=(points||[]).filter(v=>Number.isFinite(v?.[kind])&&Number.isFinite(stamp(v.date)));
+ if(!arr.length)return h('p',null,'Sin mediciones registradas de '+title.toLowerCase()+'.');
+ const {since,today}=ftMedRecentWindow();
+ const first=arr[0],last=arr[arr.length-1];
+ const firstTime=stamp(first.date),lastTime=stamp(last.date);
+ const start=firstTime===today?today-FT_MED_DAY_MS:firstTime;
+ const end=Math.max(today,lastTime,start+FT_MED_DAY_MS);
+ const W=360,H=198,L=47,R=18,T=12,B=34,right=W-R,bottom=H-B;
+ const x=t=>L+(t-start)/(end-start)*(right-L);
+ const values=arr.map(r=>r[kind]);
+ const min=Math.min(...values),max=Math.max(...values),spread=Math.max(max-min,kind==='p'?.8:1.5);
+ const low=min-spread*.24,high=max+spread*.24;
+ const y=v=>T+(high-v)/(high-low)*(bottom-T);
+ const data=arr.map(r=>({...r,time:stamp(r.date),x:x(stamp(r.date)),y:y(r[kind])}));
+ const path=data.map((r,i)=>(i?'L':'M')+r.x+' '+r.y).join(' ');
+ const dateTicks=(end-start<2*FT_MED_DAY_MS?[end]:[start,start+Math.round((end-start)/2/FT_MED_DAY_MS)*FT_MED_DAY_MS,end]);
+ const bandStart=x(Math.max(start,since)),bandEnd=x(today);
+ const recentCount=data.filter(r=>r.time>=since&&r.time<=today).length;
+ const selected=data.find(r=>r.date===selectedDate)||data.at(-1);
+ const valueFormat=new Intl.NumberFormat('es-AR',{minimumFractionDigits:1,maximumFractionDigits:20});
+ const axisFormat=new Intl.NumberFormat('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1});
+ const delta=last[kind]-first[kind];
+ const deltaText=delta.toLocaleString('es-AR',{minimumFractionDigits:1,maximumFractionDigits:2,signDisplay:'exceptZero'});
+ const caption=r=>ftMedDateLabel(r.date,true)+' · '+valueFormat.format(r[kind])+' '+unit;
+ function selectNearest(event){
+   const svg=event.currentTarget, matrix=svg.getScreenCTM?.();
+   if(!matrix)return;
+   const local=svg.createSVGPoint();
+   local.x=event.clientX;local.y=event.clientY;
+   const p=local.matrixTransform(matrix.inverse());
+   if(p.x<L-6||p.x>right+6||p.y<T-6||p.y>bottom+6)return;
+   const nearest=data.reduce((a,b)=>Math.hypot(p.x-b.x,p.y-b.y)<Math.hypot(p.x-a.x,p.y-a.y)?b:a);
+   setSelectedDate(nearest.date);
+ }
+ return h('figure',{style:{margin:'6px 0 0'}},
+  h('figcaption',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'6px 12px',flexWrap:'wrap',marginBottom:6}},
+   h('span',{style:{fontSize:12}},arr.length+(arr.length===1?' medición':' mediciones')+' · '+ftMedDateLabel(first.date,true)+' al '+ftMedDateLabel(last.date,true)),
+   h('span',null,h('strong',{style:{fontSize:14}},valueFormat.format(last[kind])+' '+unit),
+     arr.length>1&&h('span',{style:{fontSize:12,marginLeft:5}},'('+deltaText+' '+unit+' total)'))),
+  h('svg',{viewBox:'0 0 '+W+' '+H,width:'100%',role:'group','aria-label':'Gráfico de '+title.toLowerCase()+'. Seleccioná una medición para ver el detalle.',onClick:selectNearest,style:{display:'block',height:'auto',cursor:'crosshair'}},
+   h('rect',{x:L,y:T,width:right-L,height:bottom-T,fill:background}),
+   bandEnd>bandStart&&h('rect',{x:bandStart,y:T,width:bandEnd-bandStart,height:bottom-T,fill:highlight}),
+   [0,1,2,3,4].map(i=>{
+    const value=low+(high-low)*i/4,yy=y(value);
+    return h('g',{key:'grid'+i},
+      h('line',{x1:L,y1:yy,x2:right,y2:yy,stroke:grid,strokeWidth:'.65',strokeDasharray:i?'3 4':undefined}),
+      h('text',{x:L-6,y:yy+3.5,textAnchor:'end',fontSize:11,fill:ink},axisFormat.format(value)));
+   }),
+   h('path',{d:path,fill:'none',stroke:line,strokeWidth:2.4,strokeLinejoin:'round',strokeLinecap:'round'}),
+   data.map(r=>{
+    const active=selected.date===r.date;
+    const choose=()=>setSelectedDate(r.date);
+    return h('circle',{key:r.date,cx:r.x,cy:r.y,r:active?4.6:3.1,fill:line,stroke:active?ink:surface,strokeWidth:active?1.7:1,
+       tabIndex:0,role:'button','aria-pressed':active,'aria-label':caption(r),onFocus:choose,
+       onClick:e=>{e.stopPropagation();choose();},
+       onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}}},
+      h('title',null,caption(r)));
+   }),
+   dateTicks.map((time,i)=>{
+    const anchor=dateTicks.length===1?'end':i===0?'start':i===dateTicks.length-1?'end':'middle';
+    return h('text',{key:time,x:x(time),y:H-12,textAnchor:anchor,fontSize:11,fill:ink},
+      ftMedDateLabel(new Date(time).toISOString().slice(0,10)));
+   })),
+  h('p',{role:'status',style:{fontWeight:700,fontSize:14,margin:'4px 0 6px'}},caption(selected)),
+  h('p',{style:{display:'flex',alignItems:'center',gap:6,fontSize:12,marginBottom:8}},
+    h('svg',{width:12,height:12,'aria-hidden':true,style:{flexShrink:0}},h('rect',{x:0,y:0,width:12,height:12,rx:2,fill:highlight,stroke:grid})),
+    'Últimas 4 semanas calendario · '+(recentCount?recentCount+(recentCount===1?' medición':' mediciones'):'sin mediciones')),
+  h('details',null,h('summary',{style:{cursor:'pointer',fontSize:14,fontWeight:700}},'Ver todos los registros ('+arr.length+')'),
+    h('ul',{style:{listStyle:'none',marginTop:6}},
+      data.map(r=>h('li',{key:r.date,style:{padding:'3px 0'}},
+        h('button',{type:'button','aria-pressed':selected.date===r.date,onClick:()=>setSelectedDate(r.date),style:{width:'100%',textAlign:'left',fontSize:13}},caption(r))))))
  );
 }
 
