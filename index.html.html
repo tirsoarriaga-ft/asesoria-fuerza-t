@@ -174,6 +174,50 @@ body.ft-ui[data-theme="light"]{
 .ft-personalizada :is(input:not([type="hidden"],[type="checkbox"],[type="radio"],[type="range"]),select,textarea):not(:focus){
   border:1px solid var(--ft-card-line)!important;
 }
+/* Textos compactos de Personalizada. */
+.ft-personalizada .ft-save-hint{
+  color:var(--ft-muted);font-size:clamp(10px,3vw,12px);line-height:1.3;
+  border-top:1px solid rgba(255,255,255,.1);padding-top:4px;
+}
+.ft-personalizada .ft-backoff-dose{font-size:11px;font-weight:800;color:#FFB380}
+.ft-personalizada .ft-series-same{
+  display:block;background:transparent;color:#FFB380;border:0;
+  padding:6px 0 2px;font-size:12px;font-weight:700;text-align:left;
+}
+.ft-personalizada .ft-effective-series{padding:10px}
+.ft-personalizada .ft-series-warning{padding:4px 5px;margin:4px 0}
+.ft-personalizada .ft-series-hint{margin:4px 0;line-height:1.25;color:var(--ft-muted)}
+@media(max-width:414px){
+  .ft-personalizada .ft-effective-series{padding:8px}
+  .ft-personalizada .ft-series-warning{padding-inline:3px}
+  .ft-personalizada :is(.ft-series-warning,.ft-series-hint,.ft-series-same){font-size:10px!important}
+}
+@media(max-width:374px){
+  .ft-personalizada .ft-effective-series{padding:5px}
+  .ft-personalizada .ft-series-warning{padding-inline:0;text-align:center}
+}
+.ft-personalizada .ft-trend-head{display:grid;gap:4px;margin-bottom:6px}
+.ft-personalizada .ft-trend-meta,.ft-personalizada .ft-trend-result{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;
+}
+.ft-personalizada .ft-trend-meta{font-size:12px;color:var(--ft-muted)}
+.ft-personalizada .ft-trend-count,.ft-personalizada .ft-trend-delta{
+  background:var(--ft-raised);color:var(--ft-text);border:1px solid var(--ft-line);
+  border-radius:6px;padding:1px 5px;font-size:11px;
+}
+.ft-personalizada .ft-trend-value{font-size:19px;line-height:1.2;font-weight:800}
+.ft-personalizada .ft-trend-detail{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 6px;
+  margin:4px 0 6px;font-size:13px;
+}
+.ft-personalizada .ft-trend-detail-label,.ft-personalizada .ft-trend-period{color:var(--ft-muted);font-size:12px}
+.ft-personalizada .ft-trend-period{display:flex;align-items:center;gap:6px;margin:0 0 8px}
+.ft-personalizada .ft-diet-macros{
+  display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 7px;
+  margin:0 0 8px;font-size:clamp(11px,3.5vw,14px);
+}
+.ft-personalizada .ft-diet-macro-value{color:var(--ft-text);font-weight:800;white-space:nowrap}
+.ft-personalizada .ft-diet-help{color:var(--ft-muted);font-size:clamp(11px,3.3vw,13px);margin:4px 0}
 </style>
 </head>
 <body class="ft-ui ft-personalizada" data-theme="dark">
@@ -371,10 +415,13 @@ function FtMedTimeline({points,kind='p',dark=false}){
    setSelectedDate(nearest.date);
  }
  return h('figure',{style:{margin:'6px 0 0'}},
-  h('figcaption',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'6px 12px',flexWrap:'wrap',marginBottom:6}},
-   h('span',{style:{fontSize:12}},arr.length+(arr.length===1?' medición':' mediciones')+' · '+ftMedDateLabel(first.date,true)+' al '+ftMedDateLabel(last.date,true)),
-   h('span',null,h('strong',{style:{fontSize:14}},valueFormat.format(last[kind])+' '+unit),
-     arr.length>1&&h('span',{style:{fontSize:12,marginLeft:5}},'('+deltaText+' '+unit+' total)'))),
+  h('figcaption',{className:'ft-trend-head'},
+   h('div',{className:'ft-trend-result'},
+     h('strong',{className:'ft-trend-value'},valueFormat.format(last[kind])+' '+unit),
+     arr.length>1&&h('span',{className:'ft-trend-delta'},'Variación total ',h('strong',null,deltaText+' '+unit))),
+   h('div',{className:'ft-trend-meta'},
+     h('strong',{className:'ft-trend-count'},arr.length+(arr.length===1?' medición':' mediciones')),
+     h('span',null,ftMedDateLabel(first.date,true)+(first.date===last.date?'':' al '+ftMedDateLabel(last.date,true))))),
   h('svg',{viewBox:'0 0 '+W+' '+H,width:'100%',role:'group','aria-label':'Gráfico de '+title.toLowerCase()+'. Seleccioná una medición para ver el detalle.',onClick:selectNearest,style:{display:'block',height:'auto',cursor:'crosshair'}},
    h('rect',{x:L,y:T,width:right-L,height:bottom-T,fill:background}),
    bandEnd>bandStart&&h('rect',{x:bandStart,y:T,width:bandEnd-bandStart,height:bottom-T,fill:highlight}),
@@ -399,10 +446,11 @@ function FtMedTimeline({points,kind='p',dark=false}){
     return h('text',{key:time,x:x(time),y:H-12,textAnchor:anchor,fontSize:11,fill:ink},
       ftMedDateLabel(new Date(time).toISOString().slice(0,10)));
    })),
-  h('p',{role:'status',style:{fontWeight:700,fontSize:14,margin:'4px 0 6px'}},caption(selected)),
-  h('p',{style:{display:'flex',alignItems:'center',gap:6,fontSize:12,marginBottom:8}},
+  h('p',{role:'status',className:'ft-trend-detail'},
+    h('span',{className:'ft-trend-detail-label'},'Punto seleccionado'),h('strong',null,caption(selected))),
+  h('p',{className:'ft-trend-period'},
     h('svg',{width:12,height:12,'aria-hidden':true,style:{flexShrink:0}},h('rect',{x:0,y:0,width:12,height:12,rx:2,fill:highlight,stroke:grid})),
-    'Últimas 4 semanas calendario · '+(recentCount?recentCount+(recentCount===1?' medición':' mediciones'):'sin mediciones')),
+    'Últimas 4 sem. calendario · '+(recentCount?recentCount+(recentCount===1?' medición':' mediciones'):'sin mediciones')),
   h('details',null,h('summary',{style:{cursor:'pointer',fontSize:14,fontWeight:700}},'Ver todos los registros ('+arr.length+')'),
     h('ul',{style:{listStyle:'none',marginTop:6}},
       data.map(r=>h('li',{key:r.date,style:{padding:'3px 0'}},
@@ -2405,7 +2453,6 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     h('div',{style:{marginBottom:'10px',background:'#F3E8FF',border:'1px solid #D8B4FE',borderRadius:'8px',padding:'10px'}},
                       h('div',{style:{fontSize:'12px',fontWeight:'800',color:'#7E22CE'}},'TEST INICIAL · 3–5 reps'),
                       h('div',{style:{fontSize:'11px',color:'#9333EA',margin:'4px 0 8px'}},'Antes del test hacé aproximaciones progresivas con cargas menores. Cuando estés preparado, elegí una carga con la que estimes alcanzar el fallo técnico entre 3 y 5 reps y anotá kg + reps reales.'),
-                      aproximaciones(testKg,bloque),
                       h('div',{style:{display:'flex',gap:'8px'}},
                         h('input',{type:'text',inputMode:'decimal',placeholder:'kg',value:t.kg||'',disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:e.target.value}})),style:{...inp,textAlign:'center'}}),
                         h('input',{type:'text',inputMode:'numeric',placeholder:'3–5 reps',value:t.reps||'',disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),reps:e.target.value}})),style:{...inp,textAlign:'center'}})
@@ -2416,8 +2463,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                       ref>0&&h('div',{style:{marginTop:'8px',fontSize:'11px',fontWeight:'700',color:'#6B21A8'}},'Referencia inicial: '+ref+' kg')
                     ),
                     h('div',{style:{marginBottom:'10px',background:'#FFF7ED',border:'1px solid #FED7AA',borderRadius:'8px',padding:'10px'}},
-                      h('div',{style:{fontSize:'12px',fontWeight:'900',color:'#9A3412'}},'BACK-OFF · 1 serie · 70%'),
-                      h('div',{style:{fontSize:'14px',fontWeight:'900',color:'#7C2D12',marginTop:'4px'}},(backKg?backKg+' kg · ':'')+'Al fallo técnico'),
+                      h('div',{className:'ft-backoff-dose'},'Back-off · 1×70% · '+(backKg?backKg+' kg · ':'')+'fallo técnico'),
                       h('div',{style:{display:'flex',alignItems:'center',gap:'7px',marginTop:'8px'}},
                         h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:!ref||isViewingPast||isViewingFuture||!!omission(activeSess,ex.origId??ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),(omission(activeSess,ex.origId??ex.id).backoff||ftRepsPositivas(bo.reps)===null)&&h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.origId??ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.origId??ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
                       )
@@ -2469,8 +2515,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     )
                   ),
                   h('div',{id:'ft-ejercicio-'+(ex.origId??ex.id)+'-backoff',style:{marginBottom:'10px',background:'#FFF7ED',border:'1px solid #FED7AA',borderRadius:'8px',padding:'10px'}},
-                    h('div',{style:{fontSize:'12px',fontWeight:'900',color:'#9A3412'}},'BACK-OFF · 1 serie · 70%'),
-                    h('div',{style:{fontSize:'14px',fontWeight:'900',color:'#7C2D12',marginTop:'4px'}},(backKg?backKg+' kg · ':'')+'Al fallo técnico'),
+                    h('div',{className:'ft-backoff-dose'},'Back-off · 1×70% · '+(backKg?backKg+' kg · ':'')+'fallo técnico'),
                     h('div',{style:{display:'flex',alignItems:'center',gap:'7px',marginTop:'8px'}},
                       h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:!ref||isViewingPast||isViewingFuture||!!omission(activeSess,ex.origId??ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),(omission(activeSess,ex.origId??ex.id).backoff||ftRepsPositivas(bo.reps)===null)&&h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.origId??ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.origId??ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
                     )
@@ -2516,7 +2561,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     const prevRep=i>0&&!prevOmit?ftRepsPositivas(getRep(activeSess,ex.id,'r'+i)):null;
                     const below=!allOmit&&!String(kgVal).trim()&&!hasReps&&ftSerieAnteriorBajoRango(prevRep,ex.low,ex.hi);
                     const canSetLoad=!allOmit&&!String(kgVal).trim()&&!isViewingPast&&!isViewingFuture;
-                    return h('div',{key:k,id:'ft-ejercicio-'+(ex.origId??ex.id)+'-r'+(i+1),style:{background:allOmit?'#3F3030':'#27272B',padding:'10px',borderRadius:'12px',minWidth:0,opacity:exOmit?.65:1}},
+                    return h('div',{key:k,id:'ft-ejercicio-'+(ex.origId??ex.id)+'-r'+(i+1),className:'ft-effective-series',style:{background:allOmit?'#3F3030':'#27272B',borderRadius:'12px',minWidth:0,opacity:exOmit?.65:1}},
                       h('div',{style:{...lbl,color:'#D2D2D7'}},'Serie efectiva '+(i+1)),
                       !allOmit&&h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}},
                         h('div',null,
@@ -2529,9 +2574,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                         )
                       ),
                       canSetLoad&&i===0&&sugerir&&h('button',{type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,String(suggested)),style:{background:'transparent',color:'#FFB380',border:'none',padding:'7px 0 1px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},'Usé '+suggested+' kg'),
-                      canSetLoad&&i>0&&ftSerieKgRegistrado(previousKg)&&h('button',{type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,previousKg),style:{background:'transparent',color:'#FFB380',border:'none',padding:'7px 0 1px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},'Usar misma carga · '+previousKg+' kg'),
-                      below&&canSetLoad&&h('div',{className:'ft-series-warning'},'Hiciste '+prevRep+' reps en la serie anterior. Considerá bajar la carga.'),
-                      canSetLoad&&!hasReps&&h('div',{className:'ft-series-hint'},sugerir?'Confirmá esta carga solo si fue la que usaste.':'Anotá los kilos que usaste.'),
+                      canSetLoad&&i>0&&ftSerieKgRegistrado(previousKg)&&h('button',{className:'ft-series-same',type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,previousKg),title:previousKg+' kg','aria-label':'Usar misma carga: '+previousKg+' kg'},'Usar misma carga'),
+                      below&&canSetLoad&&h('div',{className:'ft-series-warning'},'Considerá bajar la carga'),
+                      canSetLoad&&!hasReps&&h('div',{className:'ft-series-hint'},sugerir?'Confirmá esta carga solo si fue la que usaste.':'Anotá los kg que usaste'),
                       isRecorded&&h('div',{style:{fontSize:'10px',color:'#B9EBD2',marginTop:'6px'}},'✓ Serie completa'),
                       !exOmit&&(isOmit||!hasKg&&!hasReps)&&h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':'No realicé esta serie')
                     );
@@ -2866,13 +2911,13 @@ function Diet({hab,wk,user,menusVer,pautaDieta}){
  const formato=new Intl.NumberFormat('es-AR',{maximumFractionDigits:1});
  return h('div',null,h('section',{style:panel},
    h('h2',{style:{marginTop:0}},'Pauta nutricional'),
-   h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}},
+   h('div',{className:'ft-diet-macros'},
      [['KcalObjetivo','Energía','kcal'],['PObjetivo','Proteína','g'],['CObjetivo','Carbohidratos','g'],['GObjetivo','Grasas','g']].map(([k,t,u])=>{
-       const v=ftOptionalNumber(pautaDieta[k]);return v>0&&h('div',{key:k},t+' · '+formato.format(v)+' '+u);
+       const v=ftOptionalNumber(pautaDieta[k]);return h('div',{key:k},v>0&&[t+' ',h('strong',{key:'valor',className:'ft-diet-macro-value'},formato.format(v)+' '+u)]);
      })),
-   h('p',{style:{fontSize:11}},'Elegí la distribución de 3 o 4 comidas para ver sus porciones.'),
+   h('p',{className:'ft-diet-help'},'Elegí 3 o 4 comidas para ver las porciones.'),
    h('div',null,[3,4].map(n=>boton(n+' comidas',n===distribucion,()=>setDistribucion(n)))),
-   h('p',{style:{fontSize:11}},'Pesá cada alimento en el estado que figura junto al gramaje.'),
+   h('p',{className:'ft-diet-help'},'Usa porciones de referencias o una balanza para pesar los gramos. La cantidad importa tanto como el alimento'),
    h('div',null,['CRUDO','COCIDO'].map(m=>boton(m==='CRUDO'?'Crudo':'Cocido',m===estadoPeso,()=>setEstadoPeso(m)))),
    h('details',{style:{marginTop:10}},h('summary',{style:{cursor:'pointer'}},'Confirmar dieta o sugerir cambios'),
      phone&&h('p',{style:{fontSize:11}},'Se abre WhatsApp. Revisá y enviá el mensaje.'),
@@ -2880,7 +2925,8 @@ function Diet({hab,wk,user,menusVer,pautaDieta}){
        href:ftCoachWhatsApp(phone,i?'Hola, soy '+user+'. Quiero sugerir este cambio a mi pauta '+(pautaDieta.VersionPauta||'vigente')+': ':'Hola, soy '+user+'. Confirmo mi pauta nutricional '+(pautaDieta.VersionPauta||'vigente')+'.')},label)):
        h('p',{style:{fontSize:11}},'El contacto de WhatsApp todavía no está configurado.')),
    error||(!porciones?'Cargando porciones…':null)),
-   porciones&&comidas.map(id=>h('section',{key:id,style:panel},h('h3',{style:{marginTop:0}},FT_V9_MEAL_LABELS[id]),
+   porciones&&comidas.map(id=>h('section',{key:id,style:panel},h('h3',{style:{marginTop:0}},
+     distribucion===3&&id==='desayuno'&&!comidas.includes('merienda')?'Desayuno/Merienda':FT_V9_MEAL_LABELS[id]),
      ['A','B'].map(op=>{
        const receta=ftPortionRecipe(filas.find(r=>ftNormKey(r.Comida)===id&&ftNormKey(r.Opcion)===ftNormKey(op)),foodDB);
        return h('article',{key:op,style:{background:'#24302c',border:'1px solid #657c71',borderRadius:10,padding:12,marginTop:8}},
@@ -4819,7 +4865,6 @@ function App(){
         trend.length===0
           ?h('div',{style:{fontSize:'12px',color:'#999'}},'Tus mediciones van a aparecer acá cuando tengas registros.')
           :h('div',null,
-            h('div',{style:{fontSize:'11px',color:'#B9BBC7',marginBottom:'8px'}},'Historial completo · '+trend.length+' fechas con mediciones. Cada punto corresponde a un dato registrado.'),
             h('div',{style:{fontSize:'13px',fontWeight:'850',color:'#F5F5F5',marginBottom:'3px'}},'Peso'),
             h(FtMedTimeline,{points:pData,kind:'p',dark:true}),
             h('div',{style:{fontSize:'13px',fontWeight:'850',color:'#F5F5F5',marginTop:'16px',marginBottom:'3px'}},'Cintura'),
@@ -4886,8 +4931,8 @@ function App(){
           saveErrors.map((e,i)=>h('div',{key:i,style:{fontSize:'10px',color:'#DC2626',lineHeight:'1.4'}},e))
         ),
         h('button',{onClick:saveProgress,disabled:saving||weekLocked,style:{width:'100%',borderRadius:'8px',padding:'7px 10px',fontSize:'11px',fontWeight:'600',cursor:saving||weekLocked?'default':'pointer',border:'1.5px solid rgba(255,255,255,0.15)',background:saved==='progreso'?'var(--ft-success-soft)':weekLocked?'rgba(255,255,255,0.04)':'rgba(255,255,255,0.08)',color:saved==='progreso'?'var(--ft-success)':weekLocked?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},saving?'...':(saved==='progreso'?'✓ Progreso respaldado':weekLocked?'🔒 Solo lectura':'💾 Guardar progreso')),
-        !weekLocked&&saved!==true&&h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.35)',lineHeight:'1.4',paddingTop:'4px',borderTop:'1px solid rgba(255,255,255,0.06)',marginTop:'2px'}},
-          'Guardá lo que cargaste hasta ahora. Podés seguir completando la semana después.'
+        !weekLocked&&saved!==true&&h('div',{className:'ft-save-hint'},
+          'Guardá lo que cargaste hasta ahora'
         ),
         h('div',{className:'ft-week-nav'},
           h('button',{onClick:prevWeek,disabled:(wk.num||1)<=1,style:{flex:1,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'600',cursor:(wk.num||1)<=1?'default':'pointer',border:'1px solid rgba(255,255,255,0.12)',background:'rgba(255,255,255,0.06)',color:(wk.num||1)<=1?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},'← Anterior'),
