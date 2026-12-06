@@ -212,6 +212,11 @@ function ftMedISO(v){
  if((m=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/)))return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
  return '';
 }
+const ftMedDecimal=new Intl.NumberFormat('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1});
+function ftMedDisplay(value,unit=''){
+ const number=ftMedVal(value);
+ return number===null?'—':ftMedDecimal.format(number)+(unit?' '+unit:'');
+}
 function ftMedVal(v){const n=Number(String(v==null?'':v).replace(',','.'));return Number.isFinite(n)&&n>0&&n<350?n:null;}
 function ftMedUnified(legacy,current){
  const byDate=new Map();
@@ -281,7 +286,7 @@ function FtMedTimeline({points,kind='p',dark=false}){
  return h('figure',{style:{margin:'6px 0 0'}},
   h('figcaption',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'6px 12px',flexWrap:'wrap',marginBottom:6}},
    h('span',{style:{fontSize:12}},arr.length+(arr.length===1?' medición':' mediciones')+' · '+ftMedDateLabel(first.date,true)+' al '+ftMedDateLabel(last.date,true)),
-   h('span',null,h('strong',{style:{fontSize:14}},valueFormat.format(last[kind])+' '+unit),
+   h('span',null,h('strong',{style:{fontSize:14}},ftMedDisplay(last[kind],unit)),
      arr.length>1&&h('span',{style:{fontSize:12,marginLeft:5}},'('+deltaText+' '+unit+' total)'))),
   h('svg',{viewBox:'0 0 '+W+' '+H,width:'100%',role:'group','aria-label':'Gráfico de '+title.toLowerCase()+'. Seleccioná una medición para ver el detalle.',onClick:selectNearest,style:{display:'block',height:'auto',cursor:'crosshair'}},
    h('rect',{x:L,y:T,width:right-L,height:bottom-T,fill:background}),
@@ -491,8 +496,8 @@ function getAlerts(weeks,objetivo){
   const tox=parseInt(lat.Toxicos||lat.Tóxicos||0)||0;
 
   // Compliance
-  if(Number.isFinite(compPct)&&compPct<60)A.push({lvl:'red',txt:'Adherencia baja — ajustar plan no tiene sentido todavía'});
-  else if(Number.isFinite(compPct)&&compPct<80)A.push({lvl:'yellow',txt:'Adherencia media — revisar barreras antes de cambiar variables'});
+  if(Number.isFinite(compPct)&&compPct<60)A.push({tipo:'adherencia',lvl:'red',txt:'Adherencia baja — ajustar plan no tiene sentido todavía'});
+  else if(Number.isFinite(compPct)&&compPct<80)A.push({tipo:'adherencia',lvl:'yellow',txt:'Adherencia media — revisar barreras antes de cambiar variables'});
 
   // Sensaciones
   if(estres==='Estrés alto'&&energia==='Baja toda la semana')
@@ -520,8 +525,8 @@ function getAlerts(weeks,objetivo){
   // Tendencias peso y cintura — últimas 2 semanas con datos
   if(weeks.length>=2&&['deficit','superavit','mantenimiento'].includes(obj)){
     const objetivo=obj;
-    const ps=weeks.slice(-3).map(w=>parseFloat(w.Peso)).filter(v=>!isNaN(v)&&v>0);
-    const cs=weeks.slice(-3).map(w=>parseFloat(w.Cintura)).filter(v=>!isNaN(v)&&v>0);
+    const ps=weeks.slice(-3).map(w=>ftMedVal(w.Peso)).filter(v=>!isNaN(v)&&v>0);
+    const cs=weeks.slice(-3).map(w=>ftMedVal(w.Cintura)).filter(v=>!isNaN(v)&&v>0);
     if(ps.length>=2&&cs.length>=2){
       const diffP=parseFloat((ps[ps.length-1]-ps[0]).toFixed(1));
       const diffC=parseFloat((cs[cs.length-1]-cs[0]).toFixed(1));
@@ -863,8 +868,8 @@ function ClientList({data,rutinas,maestra,decisiones,videosPend,phaseRows,onSele
           ),
           h('div',{style:{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'6px'}},
             [
-              {l:'Peso',v:lat?.Peso?lat.Peso+' kg':'—'},
-              {l:'Cintura',v:lat?.Cintura?lat.Cintura+' cm':'—'},
+              {l:'Peso',v:ftMedDisplay(lat?.Peso,'kg')},
+              {l:'Cintura',v:ftMedDisplay(lat?.Cintura,'cm')},
               {l:'Comidas',v:fmtPct((lat||{})['%Comidas'])},
               {l:'Sueño',v:lat?.DiasSueno!=null?lat.DiasSueno+'/'+ftReporteDias(lat):'—'},
             ].map((m,i)=>h('div',{key:i,style:{background:'rgba(255,255,255,0.7)',borderRadius:'6px',padding:'6px 4px',textAlign:'center'}},
@@ -1047,7 +1052,7 @@ function DiagnosticoPanel({rutina,weeks,medicionesHistoricas,faseActiva}){
   h('div',{style:{fontSize:'26px',fontWeight:'900'}},actual?actual.pct+'% estimado':d.pctGrasa===null?'Sin estimación':d.pctGrasa+'% estimado'),
   h('div',{style:{fontSize:'11px',color:'#666',lineHeight:'1.55'}},'Fórmula: 64 − 20 × altura/cintura + 12 × sexo. Estimación antropométrica, no medición directa ni criterio automático de fase.'),
   d.faltantes.length?h('div',{style:{marginTop:'10px',color:'#B45309',fontSize:'12px'}},'Faltan: '+d.faltantes.join(', ')):null,
-  h('div',{style:{marginTop:'8px',fontSize:'11px',color:'#666'}},'Altura: '+(d.altura||'—')+' cm · Cintura: '+(d.cintura||'—')+' cm · Peso: '+(d.peso||'—')+' kg'),
+  h('div',{style:{marginTop:'8px',fontSize:'11px',color:'#666'}},'Altura: '+(d.altura||'—')+' cm · Cintura: '+ftMedDisplay(d.cintura,'cm')+' · Peso: '+ftMedDisplay(d.peso,'kg')),
   h('div',{style:{marginTop:8,fontSize:12}},'Actual · cintura/altura '+ratio(actual?.waist||d.cintura,d.altura)+' · '+(actual?.date||'Sin fecha')),
   h('div',{style:{marginTop:6,fontSize:12}},faseActiva?'Inicio '+(ftMedISO(faseActiva.FechaInicio)||'')+' · RFM '+(baseRfm===null?'—':baseRfm+'%')+' · cintura/altura '+ratio(baseCin,baseAlt):'Sin diagnóstico de referencia confirmado para la fase.'),
   h('div',{style:{marginTop:6,fontSize:12}},'Fase sugerida: '+(d.faseSugerida||'Por confirmar')+' · Fase elegida: '+(faseActiva?.Fase||'—')+' · Objetivo: '+(faseActiva?.ObjetivoIndividual||rutina?.Objetivo||'—')),
@@ -1208,7 +1213,6 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
   const [tab,setTab]=useState('med');
   const [selEx,setSelEx]=useState(0);
   const [showBuilder,setShowBuilder]=useState(false);
-  const [showChecklist,setShowChecklist]=useState(false);
   const [showDiag,setShowDiag]=useState(false);
   const [linkCopiado,setLinkCopiado]=useState(false);
   const [msgCopiado,setMsgCopiado]=useState(false);
@@ -1237,6 +1241,12 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
       errorDiag&&h('button',{onClick:recargarDiagnosticos,style:{marginLeft:'8px'}},'Reintentar'));
   }
   const diagConfirmado=diagnostico&&String(diagnostico.EstadoDiag||'').toLowerCase()==='confirmado';
+  const recomendacionAnterior=tieneDiag&&Boolean(diagnostico.BloqueRecomendado&&diagnostico.NutriRecomendado);
+  const objetivoCuestionario=diagnostico?.ObjetivoPersona;
+  const fechaEnvio=diagnostico?.CuestionarioEnviadoEn||diagnostico?.Fecha;
+  const fechaCuestionario=String(fechaEnvio||'').includes('T')&&Number.isFinite(Date.parse(fechaEnvio))
+    ?new Date(fechaEnvio).toLocaleDateString('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'})
+    :ftMedISO(fechaEnvio);
   const BLOQ_LABEL={base:'Base',rehabilitacion:'Rehabilitación',fuerza:'Fuerza',volumen:'Volumen',intensidad:'Intensidad',deporte:'Deporte'};
   const NUTRI_LABEL={deficitario:'Deficitario',adecuado:'Adecuado',deportivo:'Deportivo/Optimizado'};
   function copiarLink(){
@@ -1248,7 +1258,7 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
   const mensajeDiag='¡Buenísimo '+primerNombre+', bienvenido/a a Fuerza T! 🙌 Ya te di el alta.\n\n'+
     'Ahora que arrancamos, el primer paso es que te conozca un poco: cómo venís entrenando y cómo estás comiendo hoy. Con eso te armo la rutina y la alimentación por donde de verdad te conviene, y no a lo genérico.\n\n'+
     'Te dejo tu link personal 👇\n'+linkDiag+'\n\n'+
-    'Son dos cuestionarios cortos (entrenamiento y alimentación), 5 minutitos. Respondé tranqui y con sinceridad — no hay respuestas buenas ni malas, es para entender tu punto de partida.\n\n'+
+    'En el cuestionario te pregunto por tu objetivo, qué se te está haciendo difícil y qué esperás del seguimiento. Respondé tranqui, con ejemplos de tu situación actual.\n\n'+
     'Cuando lo completes me llega solo, y con eso preparo tu plan y te doy el acceso a la app. Cualquier duda me escribís por acá 💪';
   function copiarMensaje(){
     try{navigator.clipboard.writeText(mensajeDiag);}catch(e){}
@@ -1269,38 +1279,20 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
     }catch(err){alert('El cambio no quedó completamente confirmado: '+String(err.message||err));}
     finally{setConfirmando(false);}
   }
-  // ── Checklist de progreso (Fase 3B) — solo ítems con fuente de datos real ──
-  const checklist=(()=>{
-    const has=v=>v!==undefined&&v!==null&&String(v).trim()!==''&&String(v).trim()!=='—';
-    const algunReporteCon=campo=>(weeks||[]).some(w=>has(w[campo])&&parseFloat(w[campo])>0);
-    const ultReporte=(weeks||[])[weeks.length-1]||null;
-    return [
-      {k:'Cliente creado',ok:has(rutina&&rutina.AsesoradoID)||has(name),nota:has(rutina&&rutina.AsesoradoID)?String(rutina.AsesoradoID):''},
-      {k:'Diagnóstico inicial',ok:!!(diagnostico&&String(diagnostico.EstadoDiag||'').toLowerCase()==='confirmado'),nota:diagnostico?(String(diagnostico.EstadoDiag||'').toLowerCase()==='enviado'?'recibido, sin confirmar':'') :consultandoDiag?'consultando':errorDiag?'sin verificar':'pendiente'},
-      {k:'Datos personales',ok:has(rutina&&rutina.Sexo)&&has(rutina&&rutina.Edad)&&has(rutina&&rutina.Altura),nota:'sexo · edad · altura'},
-      {k:'Peso de referencia',ok:has(rutina&&rutina.PesoRef)||algunReporteCon('Peso'),nota:''},
-      {k:'Cintura',ok:algunReporteCon('Cintura'),nota:''},
-      {k:'Objetivo definido',ok:has(rutina&&rutina.Objetivo),nota:has(rutina&&rutina.Objetivo)?String(rutina.Objetivo):''},
-      {k:'Rutina cargada',ok:has(rutina&&(rutina.SesionA||rutina.Bloque)),nota:has(rutina&&rutina.Bloque)?String(rutina.Bloque):''},
-      {k:'Template calórico',ok:has(rutina&&rutina.Template),nota:has(rutina&&rutina.Template)?String(rutina.Template)+' kcal':''},
-      {k:'Reportó (último dato)',ok:!!ultReporte,nota:ultReporte?String(ultReporte.SemanID||'').replace('sem_','sem '):'sin reportes'}
-    ];
-  })();
-  const pendientes=checklist.filter(c=>!c.ok).length;
   const faseActiva=(phaseRows||[]).filter(x=>String(x.AsesoradoID||'').trim()===String(rutina?.AsesoradoID||'').trim()).slice(-1)[0];
   const faseParaAlertas=({definicion:'deficit',deficit:'deficit',volumen:'superavit',mantenimiento:'mantenimiento',recomposicion:'mantenimiento'})[String(faseActiva?.Fase||'').toLowerCase()]||'';
-  const alerts=getAlerts(weeks,faseParaAlertas);
+  const alerts=getAlerts(weeks,faseParaAlertas).filter(a=>a.tipo!=='adherencia');
   const lat=weeks[weeks.length-1]||{};
   const dailySummary=ftCoachDailySummary(lat);
 
   const labels=weeks.map(w=>String(w.SemanID||'').slice(5)||'');
-  const pesos=weeks.map(w=>parseFloat(w.Peso)).filter((v,i)=>weeks[i].Peso&&!isNaN(v)&&v>0);
+  const pesos=weeks.map(w=>ftMedVal(w.Peso)).filter((v,i)=>weeks[i].Peso&&!isNaN(v)&&v>0);
   const historicoMed=ftMedUnified(medicionesHistoricas||[],ftCoachMeasureRows(weeks,rutina?.FechaInicio));
   const pesosTodos=historicoMed.filter(x=>x.p!==null);
   const cinturasTodos=historicoMed.filter(x=>x.c!==null);
-  const pesoLabels=weeks.filter(w=>w.Peso&&!isNaN(parseFloat(w.Peso))&&parseFloat(w.Peso)>0).map(w=>String(w.SemanID||'').slice(5));
-  const cinturas=weeks.map(w=>parseFloat(w.Cintura)).filter((v,i)=>weeks[i].Cintura&&!isNaN(v)&&v>0);
-  const cinLabels=weeks.filter(w=>w.Cintura&&!isNaN(parseFloat(w.Cintura))&&parseFloat(w.Cintura)>0).map(w=>String(w.SemanID||'').slice(5));
+  const pesoLabels=weeks.filter(w=>w.Peso&&!isNaN(ftMedVal(w.Peso))&&ftMedVal(w.Peso)>0).map(w=>String(w.SemanID||'').slice(5));
+  const cinturas=weeks.map(w=>ftMedVal(w.Cintura)).filter((v,i)=>weeks[i].Cintura&&!isNaN(v)&&v>0);
+  const cinLabels=weeks.filter(w=>w.Cintura&&!isNaN(ftMedVal(w.Cintura))&&ftMedVal(w.Cintura)>0).map(w=>String(w.SemanID||'').slice(5));
   const comps=weeks.map(w=>parsePct(w['%Comidas']));
 
   const exNames=useMemo(()=>{
@@ -1412,12 +1404,11 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
   const PREGUNTAS_CP=useMemo(function(){
     var objetivo=String(rutina&&rutina.Objetivo||'mantenimiento').toLowerCase();
     var nivelAse=String(rutina&&rutina.Nivel||'online').toLowerCase();
-    var peso=lat&&lat.Peso?lat.Peso+' kg':'—';
-    var cintura=lat&&lat.Cintura?lat.Cintura+' cm':'—';
-    var pesoAnterior=weeks.length>=2?weeks[weeks.length-2].Peso:'—';
-    var cinAnterior=weeks.length>=2?weeks[weeks.length-2].Cintura:'—';
-    var pesoDelta=pesoAnterior&&peso!=='—'?(parseFloat(peso)-parseFloat(pesoAnterior)).toFixed(1):null;
-    var cinDelta2=cinAnterior&&cintura!=='—'?(parseFloat(cintura)-parseFloat(cinAnterior)).toFixed(1):null;
+    var pesoActual=ftMedVal(lat?.Peso),cinturaActual=ftMedVal(lat?.Cintura);
+    var peso=ftMedDisplay(pesoActual,'kg'),cintura=ftMedDisplay(cinturaActual,'cm');
+    var pesoAnterior=ftMedVal(weeks.at(-2)?.Peso),cinAnterior=ftMedVal(weeks.at(-2)?.Cintura);
+    var pesoDelta=pesoActual!==null&&pesoAnterior!==null?(pesoActual-pesoAnterior).toFixed(1):null;
+    var cinDelta2=cinturaActual!==null&&cinAnterior!==null?(cinturaActual-cinAnterior).toFixed(1):null;
     var pesoDir=objetivo==='deficit'?'baja':objetivo==='superavit'?'sube':'estable';
     var reportoEstaSem=lat&&lat.SemanID;
 
@@ -1685,39 +1676,19 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
       h('div',{style:{fontSize:'11px',color:'#666',marginLeft:'30px'}},
         ftCoachWeekLabel(rutina?.FechaInicio,'sem_'+currentWkNum),' · ',bloqueActual,' sem. ',semanasEnBloque,
         ' · ',rutina?.KcalObjetivo?rutina.KcalObjetivo+' kcal':'Sin kcal vigentes',
-        h('div',null,'Peso ',pesosTodos.at(-1)?pesosTodos.at(-1).p+' kg ('+pesosTodos.at(-1).date+')':'—',' · Cintura ',cinturasTodos.at(-1)?cinturasTodos.at(-1).c+' cm ('+cinturasTodos.at(-1).date+')':'—'),
+        h('div',null,'Peso ',pesosTodos.at(-1)?ftMedDisplay(pesosTodos.at(-1).p,'kg')+' ('+pesosTodos.at(-1).date+')':'—',' · Cintura ',cinturasTodos.at(-1)?ftMedDisplay(cinturasTodos.at(-1).c,'cm')+' ('+cinturasTodos.at(-1).date+')':'—'),
         h('div',null,ftOfFourWeeks(historicoMed),' · Objetivo: ',faseActiva?.ObjetivoIndividual||rutina?.Objetivo||'—',' · Fase sugerida: ',calcDiagnostico(rutina,weeks).faseSugerida||faseActiva?.Fase||'Por confirmar')
       )
     ),
     h('div',{style:{padding:'12px',paddingBottom:'20px'}},
-      // ── Checklist de progreso (Fase 3B) ──
-      h('div',{style:{background:'#fff',borderRadius:'10px',border:'1px solid rgba(0,0,0,0.08)',marginBottom:'10px',overflow:'hidden'}},
-        h('div',{onClick:()=>setShowChecklist(s=>!s),style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'12px 14px',cursor:'pointer'}},
-          h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
-            h('span',{style:{fontSize:'13px',fontWeight:'800',color:'#111'}},'Progreso del alta'),
-            pendientes===0
-              ?h('span',{style:{background:'#EAF7F2',color:G,borderRadius:'20px',padding:'2px 8px',fontSize:'10px',fontWeight:'800'}},'Completo ✓')
-              :h('span',{style:{background:'#FEF3F2',color:'#B42318',borderRadius:'20px',padding:'2px 8px',fontSize:'10px',fontWeight:'800'}},pendientes+' pendiente'+(pendientes>1?'s':''))
-          ),
-          h('span',{style:{color:'#ccc',fontSize:'14px'}},showChecklist?'▲':'▼')
-        ),
-        showChecklist&&h('div',{style:{padding:'0 14px 12px'}},
-          checklist.map((c,i)=>h('div',{key:i,style:{display:'flex',alignItems:'center',gap:'8px',padding:'7px 0',borderTop:'1px solid rgba(0,0,0,0.05)'}},
-            h('span',{style:{fontSize:'14px',width:'18px',color:c.ok?G:'#D1D5DB'}},c.ok?'✓':'○'),
-            h('span',{style:{flex:1,fontSize:'12px',color:c.ok?'#111':'#999',fontWeight:c.ok?'600':'400'}},c.k),
-            c.nota&&h('span',{style:{fontSize:'10px',color:'#bbb'}},c.nota)
-          )),
-          h('div',{style:{fontSize:'9px',color:'#ccc',marginTop:'8px',lineHeight:'1.4'}},'Diagnóstico, nutrición cuantificada y compliance se sumarán cuando esas piezas estén activas.')
-        )
-      ),
       // ── Diagnóstico inicial (Fase 3C) ──
       h('div',{style:{background:'#fff',borderRadius:'10px',border:'1px solid rgba(0,0,0,0.08)',marginBottom:'10px',overflow:'hidden'}},
         h('div',{onClick:()=>setShowDiag(s=>!s),style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'12px 14px',cursor:'pointer'}},
           h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
-            h('span',{style:{fontSize:'13px',fontWeight:'800',color:'#111'}},'Diagnóstico inicial'),
+            h('span',{style:{fontSize:'13px',fontWeight:'800',color:'#111'}},'Cuestionario inicial'),
             diagnosticoNoDisponible
               ?h('span',{style:{fontSize:'11px',color:'#64748B'}},consultandoDiag?'Consultando…':'Sin verificar')
-              :diagConfirmado
+              :diagConfirmado&&!diagnostico?.CuestionarioEnvioId
               ?h('span',{style:{background:'#EAF7F2',color:G,borderRadius:'20px',padding:'2px 8px',fontSize:'10px',fontWeight:'800'}},'Confirmado ✓')
               :tieneDiag
                 ?h('span',{style:{background:'#FEF9C3',color:'#854D0E',borderRadius:'20px',padding:'2px 8px',fontSize:'10px',fontWeight:'800'}},'Recibido — revisar')
@@ -1737,8 +1708,22 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
                   h('button',{onClick:copiarLink,style:{background:linkCopiado?G:'#fff',color:linkCopiado?'#fff':'#666',border:'1px solid rgba(0,0,0,0.15)',borderRadius:'8px',padding:'8px 12px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},linkCopiado?'✓':'Solo link')
                 )
               ),
-          // Si hay diagnóstico recibido, mostrar respuestas + recomendación + confirmar
-          tieneDiag&&h('div',{style:{borderTop:'1px solid rgba(0,0,0,0.05)',paddingTop:'12px'}},
+          tieneDiag&&h('dl',{style:{display:'grid',gap:'6px',marginTop:'12px'}},
+            fechaCuestionario&&h('div',{style:{fontSize:11,color:'#64748B'}},'Recibido el '+ftMedDateLabel(fechaCuestionario,true)),
+            [
+              ['Objetivo',[objetivoCuestionario,diagnostico.ObjetivoDetalle].filter(Boolean).join(' · ')],
+              ['Traba actual',diagnostico.TrabaActual],
+              ['Expectativa',diagnostico.Expectativa]
+            ].map(([label,value])=>h('div',{key:label},
+              h('dt',{style:{fontSize:12,fontWeight:800}},label),
+              h('dd',{style:{fontSize:13,margin:'2px 0 0',whiteSpace:'pre-wrap'}},value||'Sin respuesta en el cuestionario'))),
+            (diagnostico.DiasDisponibles||diagnostico.LugarEntreno||diagnostico.DolorActual)&&
+              h('div',{style:{fontSize:12,color:'#475569'}},
+                [diagnostico.DiasDisponibles&&diagnostico.DiasDisponibles+' días disponibles',
+                 diagnostico.LugarEntreno,diagnostico.DolorActual==='Sí'&&
+                   ('Limitación: '+(diagnostico.DolorDetalle||'informada'))].filter(Boolean).join(' · '))),
+          // El formulario nuevo entrega contexto. Las recomendaciones históricas siguen disponibles.
+          recomendacionAnterior&&h('div',{style:{borderTop:'1px solid rgba(0,0,0,0.05)',paddingTop:'12px'}},
             h('div',{style:{fontSize:'11px',fontWeight:'700',color:'#444',marginBottom:'8px'}},'Respuestas del asesorado'),
             h('div',{style:{fontSize:'11px',color:'#666',lineHeight:'1.7',marginBottom:'12px'}},
               'Dolor: '+(diagnostico.P1_Dolor||'—')+(diagnostico.P1_Detalle?(' ('+diagnostico.P1_Detalle+')'):'')+' · ',
@@ -1791,19 +1776,6 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
           h('span',{style:{fontSize:'12px',color:'#111',fontWeight:'500',lineHeight:'1.4'}},a.txt)
         ))
       ),
-      // Métricas rápidas última semana
-      h('div',{style:{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:'5px',marginBottom:'10px'}},
-        [
-          {l:'Peso',v:lat.Peso?lat.Peso+' kg':'—',c:'#111'},
-          {l:'Cintura',v:lat.Cintura?lat.Cintura+' cm':'—',c:'#111'},
-          {l:'Comidas',v:fmtPct(lat['%Comidas']),c:parsePct(lat['%Comidas'])<60?R:parsePct(lat['%Comidas'])<80?O:G},
-          {l:'Sueño',v:lat.DiasSueno!=null?lat.DiasSueno+'/'+ftReporteDias(lat):'—',c:G},
-          {l:'Tóxicos',v:lat.Toxicos!=null?lat.Toxicos+'d':'—',c:parseInt(lat.Toxicos||0)>=4?O:'#111'},
-        ].map((m,i)=>h('div',{key:i,style:{background:'#fff',borderRadius:'8px',padding:'8px 4px',textAlign:'center',border:'1px solid rgba(0,0,0,0.08)'}},
-          h('div',{style:{fontSize:'13px',fontWeight:'800',color:m.c}},m.v),
-          h('div',{style:{fontSize:'9px',color:'#999',marginTop:'1px'}},m.l)
-        ))
-      ),
       // Tabs
       h('div',{style:{display:'flex',overflowX:'auto',background:'#fff',borderRadius:'10px',padding:'3px',marginBottom:'10px',border:'1px solid rgba(0,0,0,0.08)'}},
         DTABS.map(t=>h('button',{key:t.id,onClick:()=>setTab(t.id),style:{flex:'0 0 auto',padding:'8px 9px',fontSize:'11px',fontWeight:tab===t.id?'700':'400',cursor:'pointer',borderRadius:'8px',border:'none',background:tab===t.id?'#111':'transparent',color:tab===t.id?'#fff':'#999',transition:'all 0.15s'}},t.l))
@@ -1825,24 +1797,24 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
             hb&&!medicionesHistoricas?.length&&h('div',{style:{...card,background:'#F8F8F8',marginBottom:'10px'}},
               h('div',{style:{...lbl,marginBottom:'6px'}},'Referencia pre-app ('+hb.n+' semanas)'),
               h('div',{style:{display:'flex',gap:'16px'}},
-                h('div',null,h('div',{style:{fontSize:'11px',color:'#999'}},'Peso base'),h('div',{style:{fontSize:'16px',fontWeight:'800'}},hb.p+' kg')),
-                h('div',null,h('div',{style:{fontSize:'11px',color:'#999'}},'Cintura base'),h('div',{style:{fontSize:'16px',fontWeight:'800'}},hb.c+' cm'))
+                h('div',null,h('div',{style:{fontSize:'11px',color:'#999'}},'Peso base'),h('div',{style:{fontSize:'16px',fontWeight:'800'}},ftMedDisplay(hb.p,'kg'))),
+                h('div',null,h('div',{style:{fontSize:'11px',color:'#999'}},'Cintura base'),h('div',{style:{fontSize:'16px',fontWeight:'800'}},ftMedDisplay(hb.c,'cm')))
               )
             ),
             h('div',{style:card},
               h('div',{style:{...lbl,marginBottom:'8px'}},'Peso'),
               h(FtMedTimeline,{points:pesosTodos,kind:'p'}),
               pesoActual&&h('div',{style:{display:'flex',justifyContent:'space-between',marginTop:'6px',fontSize:'12px'}},
-                h('span',{style:{color:'#666'}},'Base: '+(pesoBase||'—')+' kg'),
-                h('span',{style:{fontWeight:'700',color:pesoColor}},pesoActual+' kg'+pesoDelta)
+                h('span',{style:{color:'#666'}},'Base: '+ftMedDisplay(pesoBase,'kg')),
+                h('span',{style:{fontWeight:'700',color:pesoColor}},ftMedDisplay(pesoActual,'kg')+pesoDelta)
               )
             ),
             h('div',{style:card},
               h('div',{style:{...lbl,marginBottom:'8px'}},'Cintura'),
               h(FtMedTimeline,{points:cinturasTodos,kind:'c'}),
               cinActual&&h('div',{style:{display:'flex',justifyContent:'space-between',marginTop:'6px',fontSize:'12px'}},
-                h('span',{style:{color:'#666'}},'Base: '+(cinBase||'—')+' cm'),
-                h('span',{style:{fontWeight:'700',color:cinColor}},cinActual+' cm'+cinDelta)
+                h('span',{style:{color:'#666'}},'Base: '+ftMedDisplay(cinBase,'cm')),
+                h('span',{style:{fontWeight:'700',color:cinColor}},ftMedDisplay(cinActual,'cm')+cinDelta)
               )
             )
           );
@@ -2104,8 +2076,8 @@ function AuditoriaPanel({data,rutinas,decisiones}){
     if(!w)return 0;
     var pC=parseFloat(String(w['%Comidas']||'0').replace('%',''))||0;
     var pS=parseFloat(String(w['%Sueno']||'0').replace('%',''))||0;
-    var hasPeso=parseFloat(w.Peso||0)>0;
-    var hasCin=parseFloat(w.Cintura||0)>0;
+    var hasPeso=ftMedVal(w.Peso)>0;
+    var hasCin=ftMedVal(w.Cintura)>0;
     var e1rmOk=false;try{e1rmOk=Object.keys(JSON.parse(w.E1RM||'{}')).length>0;}catch(e){}
     var scoreEntreno=e1rmOk?33:0;
     var scoreNut=Math.round((pC/100)*20+(pS/100)*13);
@@ -2785,6 +2757,7 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
 function CobrosPanel({maestra,pagos,onRefresh}){
   const [mesOffset,setMesOffset]=useState(0);
   const [subTab,setSubTab]=useState('todos');
+  const [verInactivos,setVerInactivos]=useState(false);
   const [busqueda,setBusqueda]=useState('');
   const [ficha,setFicha]=useState(null);
   const [edit,setEdit]=useState({});
@@ -2843,7 +2816,8 @@ function CobrosPanel({maestra,pagos,onRefresh}){
     const id=idDe(a),per=ftCobrosPeriodo(v),registro=snapshot(id,per),desdeAlta=mesNum(a,v);
     if(desdeAlta<1)return {n:0,pagado:false,estado:'futuro',venc:null,precio:0,registro};
     const n=Number(registro?.MesNumero)>0?Number(registro.MesNumero):desdeAlta;
-    const estadoFicha=norm(registro?.Estado||a.Estado||'Activo');
+    const periodoHoy=ftCobrosPeriodo(hoy);
+    const estadoFicha=norm((per>=periodoHoy?a.Estado:registro?.Estado)||a.Estado||'Activo');
     const pausa=estadoFicha==='pausado';
     const baja=estadoFicha==='baja';
     const noPaga=norm((registro?registro.CondicionCobro:a.CondicionCobro)||'Paga')==='no paga';
@@ -2853,10 +2827,11 @@ function CobrosPanel({maestra,pagos,onRefresh}){
     const pagoReferencia=pagosLive.filter(p=>norm(p.AsesoradoID)===norm(id)&&montoVal(p.Monto)>0).sort((p,q)=>(Number(q.MesNumero)||0)-(Number(p.MesNumero)||0))[0];
     const pr=registro?montoVal(registro.Monto):(montoVal(a.PrecioCuota)||montoVal(pagoReferencia?.Monto));
     const pagado=!!findPago(id,n);
-    const periodoHoy=ftCobrosPeriodo(hoy);
     const limite=per<periodoHoy?new Date(v.getFullYear(),v.getMonth()+1,0):per===periodoHoy?hoy:new Date(v);
     const dif=venc?Math.round((Date.UTC(limite.getFullYear(),limite.getMonth(),limite.getDate())-Date.UTC(venc.getFullYear(),venc.getMonth(),venc.getDate()))/86400000):null;
-    const estado=pagado?'pagado':baja?'baja':pausa?'pausado':noPaga?'nopaga':!venc?'sinfecha':(dif>0||per<periodoHoy)?'moroso':dif===0?'hoy':'pendiente';
+    const venceManana=venc?.getTime()===new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate()+1).getTime();
+    const estado=baja?'baja':pausa?'pausado':pagado?'pagado':noPaga?'nopaga':!venc?'sinfecha':
+      (dif>0||per<periodoHoy)?'moroso':venceManana?'manana':dif===0?'hoy':'pendiente';
     return {n,pagado,estado,venc,precio:noPaga?0:pr,registro,pausa,baja,noPaga};
   }
   function deudaAnterior(a){
@@ -2866,7 +2841,7 @@ function CobrosPanel({maestra,pagos,onRefresh}){
     // Fecha de inicio, fecha de cobro y el MesNumero identifican una cuota; no usar fecha de pago para calcular el ciclo.
     return {periodo:ftCobrosPeriodo(mesPrev),mes:prev.n,monto:prev.precio,reconstruido:norm(prev.registro.Origen)==='reconstruido'};
   }
-  function fichaAbrir(a){setFicha(idDe(a));setEdit({condicion:norm(a.CondicionCobro)==='no paga'?'No paga':'Paga',monto:String(a.PrecioCuota||''),fecha:String(Number(a.DiaCobro)||(ftCobrosFecha(a.FechaCobro)||ftCobrosFecha(a.FechaInicio))?.getDate()||''),estado:norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo',plan:norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online',desde:'actual'});setMsg('');}
+  function fichaAbrir(a,reactivar=false){setFicha(idDe(a));setEdit({condicion:norm(a.CondicionCobro)==='no paga'?'No paga':'Paga',monto:String(a.PrecioCuota||''),fecha:String(Number(a.DiaCobro)||(ftCobrosFecha(a.FechaCobro)||ftCobrosFecha(a.FechaInicio))?.getDate()||''),estado:reactivar?'Activo':norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo',plan:norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online',desde:'actual'});setMsg('');}
   async function saveFicha(a){
     const id=idDe(a),campo={};
     const precio=montoVal(edit.monto),dia=Number(edit.fecha);
@@ -2887,6 +2862,7 @@ function CobrosPanel({maestra,pagos,onRefresh}){
     if(edit.estado!==originalEstado)campo.Estado=edit.estado;
     if(edit.plan!==originalPlan)campo.Plan=edit.plan;
     if(!Object.keys(campo).length){setMsg('No hay cambios para guardar.');return;}
+    if(campo.Estado&&!syncDone){setMsg('Esperá a que se confirme el padrón del mes antes de cambiar el estado.');return;}
     if(campo.Estado==='Baja'&&!window.confirm('¿Dar de BAJA a '+a.Asesorado+'? El historial de pagos y reportes se conserva.'))return;
     if(campo.Plan&&!window.confirm('¿Cambiar el plan de '+a.Asesorado+' a '+edit.plan+'? El historial se conserva.'))return;
     if(!cobrosReady||syncError){setMsg('No se pudo verificar la conexión con Sheets. Actualizá e intentá otra vez.');return;}
@@ -2904,10 +2880,18 @@ function CobrosPanel({maestra,pagos,onRefresh}){
         return String(confirmado[k]??'').trim()===String(campo[k]).trim();
       });
       if(!ok)throw new Error('La modificación no pudo confirmarse en Sheets. Verificá el registro antes de volver a guardar.');
+      if(campo.Estado){
+        const cuota=ftCobrosIndice(check.cuotas).get(norm(id)+'|'+ftCobrosPeriodo(hoy));
+        if(!cuota||norm(cuota.Estado)!==norm(campo.Estado))throw new Error('El estado de la cuota del mes actual todavía no se confirmó en Sheets.');
+        setFicha(null);
+        setMesOffset(0);
+        setVerInactivos(campo.Estado!=='Activo');
+        setSubTab('todos');
+      }
       setMsg('✓ Todos los cambios confirmados en Sheets');
     }catch(e){setMsg(String(e.message||e));}finally{setSaving(false);}
   }
-  async function registrarPago(a,f,desmarcar){
+  async function registrarPago(a,f,desmarcar,filaActual){
     if(!f.n||!idDe(a))return;
     if(!cobrosReady||syncError){setMsg('Primero actualizá el Apps Script de Cobros V2.');return;}
     if(desmarcar&&!window.confirm('¿Quitar el pago del mes '+f.n+' de '+a.Asesorado+'?'))return;
@@ -2921,28 +2905,34 @@ function CobrosPanel({maestra,pagos,onRefresh}){
       const data=await readBackend();
       const found=(data.pa||[]).some(p=>norm(p.AsesoradoID)===norm(id)&&Number(p.MesNumero)===f.n);
       if(found===!!desmarcar)throw new Error('El cambio de pago todavía no fue confirmado por Sheets.');
-      setMsg(desmarcar?'Pago desmarcado ✓':'Pago confirmado ✓');
+      if(filaActual&&subTab==='deuda'){
+        setFicha(null);
+        const estado=filaActual.estado;
+        setSubTab(estado==='moroso'?'moroso':estado==='manana'?'hoy':estado==='pagado'?'pagado':'todos');
+      }
+      setMsg(desmarcar?'✓ Pago desmarcado':'✓ Pago confirmado');
     }catch(e){setMsg(String(e.message||e));}finally{setSaving(false);}
   }
-  const activos=masterLive.filter(a=>idDe(a)&&String(a.Asesorado||'').trim()&&mesNum(a,vista)>0);
-  const filas=activos.map(a=>{const d=detalleMes(a,vista);const deuda=deudaAnterior(a);return {a,d,deuda};}).sort((x,y)=>String(x.a.Asesorado).localeCompare(String(y.a.Asesorado),'es'));
-  const morosos=filas.filter(f=>f.d.estado==='moroso');
-  const tomorrow=new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate()+1);
-  const venceManana=f=>!f.d.pagado&&!f.d.pausa&&!f.d.baja&&!f.d.noPaga&&f.d.venc?.getTime()===tomorrow.getTime();
-  const pagosPeriodo=f=>pagosLive.filter(p=>norm(p.AsesoradoID)===norm(idDe(f.a))&&serialMes(p.FechaPago)===serialMes(vista));
-  const venceHoy=filas.filter(venceManana);
-  const pagados=filas.filter(f=>f.d.pagado);
+  const padron=masterLive.filter(a=>idDe(a)&&String(a.Asesorado||'').trim()&&mesNum(a,vista)>0)
+    .map(a=>({a,d:detalleMes(a,vista)})).sort((x,y)=>String(x.a.Asesorado).localeCompare(String(y.a.Asesorado),'es'));
+  const inactivos=padron.filter(f=>f.d.pausa||f.d.baja);
+  const filas=padron.filter(f=>!f.d.pausa&&!f.d.baja).map(f=>({...f,deuda:deudaAnterior(f.a)}));
+  const coincide=(f,tab)=>tab==='todos'||tab==='moroso'&&f.d.estado==='moroso'||
+    tab==='hoy'&&f.d.estado==='manana'||tab==='pagado'&&f.d.pagado||tab==='deuda'&&!!f.deuda;
+  const tabs=[['todos','Todos'],['moroso','Morosos'],['hoy','Vence mañana'],['deuda','Deuda anterior'],['pagado','Pagados']];
+  const vis=(verInactivos?inactivos:filas.filter(f=>coincide(f,subTab))).filter(f=>norm(f.a.Asesorado).includes(norm(busqueda)));
   const deudaPrev=filas.filter(f=>f.deuda);
-  const vis=filas.filter(f=>(subTab==='todos'||subTab==='moroso'&&f.d.estado==='moroso'||subTab==='hoy'&&venceManana(f)||subTab==='pagado'&&f.d.pagado||subTab==='deuda'&&f.deuda)&&(!busqueda.trim()||norm(f.a.Asesorado).includes(norm(busqueda))));
-  const tabs=[['todos','Todos',filas.length],['moroso','Morosos',morosos.length],['hoy','Vence mañana',venceHoy.length],['deuda','Deuda anterior',deudaPrev.length],['pagado','Pagados',pagados.length]];
-  const totalCobrado=filas.reduce((v,f)=>v+pagosPeriodo(f).reduce((n,p)=>n+montoVal(p.Monto),0),0);
+  const totalCobrado=padron.reduce((v,f)=>v+pagosLive.filter(p=>norm(p.AsesoradoID)===norm(idDe(f.a))&&
+    serialMes(p.FechaPago)===serialMes(vista)).reduce((n,p)=>n+montoVal(p.Monto),0),0);
   const totalPendiente=filas.reduce((v,f)=>v+(!f.d.pagado&&!f.d.pausa&&!f.d.baja&&!f.d.noPaga&&f.d.n>0?f.d.precio:0),0);
-  const colores={nopaga:['#EFF6FF','#1D4ED8','No paga'],moroso:['#FEF2F2','#B91C1C','Moroso'],hoy:['#FFFBEB','#B45309','Vence hoy'],pendiente:['#F1F5F9','#475569','Pendiente'],pagado:['#F0FDF4','#15803D','Pagado'],pausado:['#F3F4F6','#64748B','Pausado'],baja:['#F3F4F6','#6B7280','Baja'],futuro:['#F1F5F9','#64748B','Aún no comenzó'],sinfecha:['#FEF2F2','#B91C1C','Sin fecha']};
+  const colores={nopaga:['#EFF6FF','#1D4ED8','No paga'],moroso:['#FEF2F2','#B91C1C','Moroso'],hoy:['#FFFBEB','#B45309','Vence hoy'],manana:['#FFFBEB','#B45309','Vence mañana'],pendiente:['#F1F5F9','#475569','Pendiente'],pagado:['#F0FDF4','#15803D','Pagado'],pausado:['#F3F4F6','#64748B','Pausado'],baja:['#F3F4F6','#6B7280','Baja'],futuro:['#F1F5F9','#64748B','Aún no comenzó'],sinfecha:['#FEF2F2','#B91C1C','Sin fecha']};
   const btn=(label,click,bg='#111',color='#fff',border='none')=>h('button',{onClick:click,disabled:saving||!cobrosReady||!!syncError,style:{border,borderRadius:'8px',background:bg,color,padding:'9px 12px',fontWeight:'800',fontSize:'11px',cursor:'pointer',opacity:saving?.6:1}},label);
+  const filtro=(key,label,activo,onClick)=>h('button',{key,type:'button','aria-pressed':activo,onClick,
+    style:{border:activo?'2px solid var(--ft-focus)':'2px solid var(--ft-line)',borderRadius:'8px',
+      background:activo?'var(--ft-accent-soft)':'var(--ft-panel)',color:'var(--ft-text)',padding:'6px 9px',
+      fontWeight:activo?800:600,fontSize:'12px',whiteSpace:'nowrap',flexShrink:0}},label);
   return h('div',{style:{maxWidth:'480px',margin:'0 auto',padding:'12px 12px 90px'}},
     h('div',{style:{marginBottom:'12px'}},h('div',{style:{fontSize:'20px',fontWeight:'900'}},'Cobros'),h('div',{style:{fontSize:'11px',color:'#777',marginTop:'3px'}},'Una cuota por mes · deuda del mes inmediatamente anterior')),
-    h('div',{style:{marginBottom:'10px',display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}},
-    ),
 
     h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',background:'#111',color:'#fff',borderRadius:'11px',padding:'9px',marginBottom:'10px'}},
       btn('‹',()=>setMesOffset(n=>n-1),'#292929'),h('div',{style:{fontWeight:'900',fontSize:'14px',textTransform:'capitalize'}},vista.toLocaleDateString('es-AR',{month:'long',year:'numeric'})),btn('›',()=>setMesOffset(n=>n+1),'#292929')),
@@ -2950,7 +2940,12 @@ function CobrosPanel({maestra,pagos,onRefresh}){
     h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'6px',marginBottom:'10px'}},
       [['Cobrado',totalCobrado,'#15803D'],['Por cobrar',totalPendiente,'#B45309'],['Deuda anterior',deudaPrev.reduce((s,f)=>s+f.deuda.monto,0),'#B91C1C']].map(x=>h('div',{key:x[0],style:{background:'#fff',border:'1px solid #E5E7EB',borderRadius:'9px',padding:'9px 6px'}},h('div',{style:{fontSize:'9px',color:'#777'}},x[0]),h('div',{style:{fontSize:'14px',fontWeight:'900',color:x[2]}},moneda(x[1]))))),
     h('input',{type:'text',value:busqueda,onChange:e=>setBusqueda(e.target.value),placeholder:'Buscar asesorado…',style:{...inp,marginBottom:'10px'}}),
-    h('div',{style:{display:'flex',gap:'5px',overflowX:'auto',paddingBottom:'7px',marginBottom:'7px'}},tabs.map(x=>btn(x[1]+' ('+x[2]+')',()=>setSubTab(x[0]),subTab===x[0]?'#111':'#eee',subTab===x[0]?'#fff':'#333'))),
+    h('div',{style:{display:'flex',gap:'5px',marginBottom:'7px'}},
+      filtro('activos','Activos ('+filas.length+')',!verInactivos,()=>{setVerInactivos(false);setFicha(null);setMsg('');}),
+      filtro('inactivos','No activos ('+inactivos.length+')',verInactivos,()=>{setVerInactivos(true);setFicha(null);setMsg('');})),
+    !verInactivos&&h('div',{style:{display:'flex',gap:'5px',overflowX:'auto',paddingBottom:'7px',marginBottom:'7px'}},
+      tabs.map(([key,label])=>filtro(key,label+' ('+filas.filter(f=>coincide(f,key)).length+')',subTab===key,()=>setSubTab(key)))),
+    msg&&!ficha&&h('p',{role:'status',style:{fontSize:12,marginBottom:8}},msg),
     vis.length===0&&h('div',{style:{padding:'24px',textAlign:'center',color:'#888'}},'Sin asesorados en este filtro'),
     vis.map(f=>{const a=f.a,d=f.d,ci=colores[d.estado]||colores.pendiente,open=ficha===idDe(a);return h('div',{key:idDe(a),style:{background:'#fff',borderRadius:'12px',border:'1px solid #E5E7EB',padding:'12px',marginBottom:'8px'}},
       h('div',{style:{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:'8px'}},
@@ -2962,8 +2957,9 @@ function CobrosPanel({maestra,pagos,onRefresh}){
       f.deuda&&h('div',{style:{marginTop:'7px',background:'#FEF2F2',border:'1px solid #FECACA',borderRadius:'8px',padding:'8px',fontSize:'11px',color:'#991B1B',fontWeight:'800'}},'Adeuda '+f.deuda.periodo+' · '+moneda(f.deuda.monto)+(f.deuda.reconstruido?' · histórico reconstruido':'')),
       h('div',{style:{display:'flex',gap:'6px',marginTop:'10px',flexWrap:'wrap'}},
         d.n>0&&!d.pausa&&!d.baja&&!d.noPaga&&btn(d.pagado?'✓ Pagó · desmarcar':'✓ Pagó',()=>registrarPago(a,d,d.pagado),d.pagado?'#EAF7F2':'#111',d.pagado?'#15803D':'#fff'),
-        btn(open?'Cerrar':'Editar',()=>open?setFicha(null):fichaAbrir(a),'#F3F4F6','#333'),
-        f.deuda&&btn('Pagó deuda',()=>registrarPago(a,{n:f.deuda.mes,precio:f.deuda.monto},false),'#FEE2E2','#991B1B')
+        btn(open?'Cerrar':verInactivos&&['baja','pausado'].includes(norm(a.Estado))?'Reactivar':'Editar',
+          ()=>open?setFicha(null):fichaAbrir(a,verInactivos),'#F3F4F6','#333'),
+        f.deuda&&btn('Pagó deuda',()=>registrarPago(a,{n:f.deuda.mes,precio:f.deuda.monto},false,d),'#FEE2E2','#991B1B')
       ),
       open&&h('div',{style:{background:'#F8FAFC',borderRadius:'10px',padding:'12px',marginTop:'10px',border:'1px solid #E2E8F0'}},
         h('div',{style:{fontSize:'12px',fontWeight:'900',marginBottom:'10px'}},'Acciones de '+a.Asesorado),
@@ -2979,7 +2975,7 @@ function CobrosPanel({maestra,pagos,onRefresh}){
           h('select',{value:edit.desde,onChange:e=>setEdit(s=>({...s,desde:e.target.value})),style:{...inp,flex:1,fontSize:'11px'}},h('option',{value:'siguiente'},'Mes próximo (recomendado)'),h('option',{value:'actual'},'Mes actual si está abierto'))
         ),
         h('button',{type:'button',disabled:saving,onClick:()=>saveFicha(a),style:{width:'100%',border:0,borderRadius:'9px',padding:'12px',background:saving?'#9CA3AF':'#111',color:'#fff',fontWeight:'900',fontSize:'13px',marginBottom:'10px'}},saving?'Guardando…':'Guardar cambios'),
-        h('div',{style:{fontSize:'11px',color:'#555',lineHeight:'1.5'}},f.deuda?'Deuda anterior: '+f.deuda.periodo+' · '+moneda(f.deuda.monto):'No registra deuda del mes anterior.'),
+        h('div',{style:{fontSize:'11px',color:'#555',lineHeight:'1.5'}},f.deuda?'Deuda anterior: '+f.deuda.periodo+' · '+moneda(f.deuda.monto):verInactivos?'La reactivación se guarda en el mes calendario actual.':'No registra deuda del mes anterior.'),
         h('div',{style:{fontSize:'10px',color:'#64748B',marginTop:'8px'}},'No paga excluye cuotas futuras de morosidad, sin borrar ni saldar deudas anteriores. Pausar no borra registros históricos.'),
         msg&&h('div',{style:{fontSize:'11px',fontWeight:'700',color:msg.startsWith('✓')?'#15803D':'#B91C1C',marginTop:'8px'}},msg)
       )
@@ -3321,8 +3317,8 @@ function ftV6Evaluate(r,weeks,sem){
  const ev=ftV6ReadReport(lat),ses=Number(lat.SesionesEntreno||0),prescribed=Number(r.NumSesiones||r.numSesiones||0)||0;
  const expected=String(r.Objetivo||'mantenimiento').toLowerCase();
  const others=(weeks||[]).filter(w=>ftSemNum(w.SemanID)<ftSemNum(sem)).slice(-4);
- const measures=[...others,lat].filter(w=>Number(w.Peso)>0&&Number(w.Cintura)>0);
- const trend=measures.length>=3?{n:measures.length,peso:Number(measures[measures.length-1].Peso)-Number(measures[0].Peso),cintura:Number(measures[measures.length-1].Cintura)-Number(measures[0].Cintura)}:null;
+ const measures=[...others,lat].map(w=>({peso:ftMedVal(w.Peso),cintura:ftMedVal(w.Cintura)})).filter(w=>w.peso!==null&&w.cintura!==null);
+ const trend=measures.length>=3?{n:measures.length,peso:measures.at(-1).peso-measures[0].peso,cintura:measures.at(-1).cintura-measures[0].cintura}:null;
  const previousPerformance=others.slice().reverse().find(w=>Object.keys(ftV6Json(w.E1RM,{})).length>0);
  const ea=ftV6Json(lat.E1RM,{}),eb=previousPerformance?ftV6Json(previousPerformance.E1RM,{}):{};
  const exComparable=Object.keys(ea).filter(k=>Number(ea[k])>0&&Number(eb[k])>0);
@@ -3406,8 +3402,8 @@ function ftEvidence(r,lat,nut,videoRequired,videoDone){
     if(lat.NutriCausa)ev.push('Causa nutrición: '+lat.NutriCausa);
     if(lat.DiasAgua!==''&&lat.DiasAgua!=null)ev.push('Agua '+lat.DiasAgua+'/7');
     if(lat.DiasSueno!==''&&lat.DiasSueno!=null)ev.push('Sueño '+lat.DiasSueno+'/7');
-    if(lat.Peso)ev.push('Peso '+lat.Peso+' kg');else if(ftNorm(lat.MedidoPeso)==='no')ev.push('Peso: informó no medirse');
-    if(lat.Cintura)ev.push('Cintura '+lat.Cintura+' cm');else if(ftNorm(lat.MedidoCintura)==='no')ev.push('Cintura: informó no medirse');
+    if(lat.Peso)ev.push('Peso '+ftMedDisplay(lat.Peso,'kg'));else if(ftNorm(lat.MedidoPeso)==='no')ev.push('Peso: informó no medirse');
+    if(lat.Cintura)ev.push('Cintura '+ftMedDisplay(lat.Cintura,'cm'));else if(ftNorm(lat.MedidoCintura)==='no')ev.push('Cintura: informó no medirse');
     if(lat.ContextoVida)ev.push('Contexto: '+lat.ContextoVida+(lat.ContextoNota?' · '+lat.ContextoNota:''));
     if(lat.Dolor)ev.push('Dolor: '+lat.Dolor+(lat.DolorZona?' · '+lat.DolorZona:'')+(lat.DolorIntensidad?' · '+lat.DolorIntensidad+'/10':'')+(lat.DolorNota?' · '+lat.DolorNota:''));
   }
