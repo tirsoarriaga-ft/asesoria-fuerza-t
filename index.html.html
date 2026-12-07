@@ -495,12 +495,25 @@ const inp={width:'100%',padding:'11px 12px',border:'1.5px solid #45454C',borderR
 // ── MENÚ ─────────────────────────────────────────────────────────────
 function toFrac(n){if(n<=0)return'0';const w=Math.floor(n),d=n-w;const fs=[[0,''],[0.25,'¼'],[0.333,'⅓'],[0.5,'½'],[0.667,'⅔'],[0.75,'¾']];let best=fs[0];fs.forEach(f=>{if(Math.abs(d-f[0])<Math.abs(d-best[0]))best=f;});if(Math.abs(d-1)<Math.abs(d-best[0]))return String(w+1);return(w>0?String(w):'')+best[1]||'0';}
 const TECNICAS=[
-  {id:'rp',n:'Rest-pause',d:'Llegás al fallo, descansás 10-15 seg con la barra en mano y hacés más reps con el mismo peso.'},
-  {id:'ds',n:'Drop set',d:'Al llegar al fallo, bajás el peso un 20-30% y continuás sin descanso.'},
-  {id:'pa',n:'Parciales',d:'Al llegar al fallo, continuás con el rango de movimiento parcial donde tenés más ventaja mecánica.'},
-  {id:'as',n:'Asistidas',d:'Al llegar al fallo, tu compañero/coach te ayuda a completar 2-3 reps más manteniendo el control.'},
-  {id:'ne',n:'Negativas',d:'Al llegar al fallo, bajás el peso muy lento (4-6 seg) con ayuda para subir. Solo la fase excéntrica.'},
+  {id:'rp',n:'Rest-pause',d:'Terminá la serie, descansá 15 segundos y seguí al fallo con el mismo peso. Por última vez, descansá 15 segundos y volvé al fallo con el mismo peso.'},
+  {id:'ds',n:'Drop set',d:'Terminá la serie, descansá 15 segundos y seguí al fallo con un poco menos de peso. Por última vez, descansá 15 segundos y volvé al fallo con un poco menos de peso.'},
+  {id:'pa',n:'Parciales',d:'Después de llegar al fallo con reps completas, seguí haciendo reps con buen control aunque con menos recorrido.'},
+  {id:'as',n:'Asistidas',d:'Al llegar al fallo, un compañero te ayuda a hacer unas reps adicionales. Mantené el control.'},
+  {id:'ne',n:'Negativas',d:'Al llegar al fallo, un compañero te ayuda mucho a subir la carga y vos la bajás lento.'},
 ];
+const FT_INTENSIDAD_NO_REALIZADA='no';
+const FT_FALLO_TECNICO='Terminá la serie cuando ya no puedas hacer otra rep con buena técnica y pierdas el recorrido o el control.';
+const FT_E1RM_AYUDA='El e1RM estima cuánto podrías levantar en una repetición a partir de tu test. La app usa ese valor para calcular las cargas del bloque.';
+
+function ftLeerIntensidadGuardada(user,semana){
+  try{
+    const borrador=JSON.parse(localStorage.getItem(`ase_${user}_draft_${semana}`)||'null');
+    return borrador?.exec?.intensity||{};
+  }catch(e){return {};}
+}
+function ftClaveIntensidad(user,semana,sesion,id){
+  return `ase_${user}_intensity_${semana}_${sesion}_${id}`;
+}
 
 const CLOUD_NAME='ifcf8hmy';
 const UPLOAD_PRESET='fuerzat_videos';
@@ -1749,7 +1762,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   function triggerGallery(sessId,exId){uploadTarget.current={sessId,exId};if(fileRef.current)fileRef.current.click();}
   function onFileChange(e){const file=e.target.files&&e.target.files[0];if(!file||!uploadTarget.current)return;const{sessId,exId}=uploadTarget.current;queueAndUpload(file,sessId,exId,'gallery');e.target.value='';}
   const [cfgSess,setCfgSess]=useState('A');
-  const [openTec,setOpenTec]=useState(null);
+  const [,actualizarIntensidad]=useState(0);
   const SESS=['A','B','C','D','E'].slice(0,cfg.num);
 
   const saveCfg=nc=>{setCfg(nc);localStorage.setItem(CFG_KEY(user),JSON.stringify(nc));};
@@ -1948,38 +1961,24 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
     guardarRegistroFuerza(forceProtoKey,{...actual,[id]:actual[id]===val?'':val});
   };
 
-  const intensityPrescriptionKey=(ex)=>`ase_${user}_intensityPrescription_${activeSess}_${ex.id}`;
-  const intensityExecutionKey=(ex)=>`ase_${user}_intensity_${wk.id}_${activeSess}_${ex.id}`;
-  const tecnicaCoach=ex=>cfg.detalle?.[activeSess]?.[String(ex.origId??ex.id)]?.tecnica||'';
-  const getIntensityPrescription=ex=>{
-    const indicada=tecnicaCoach(ex);
-    const anterior=localStorage.getItem(intensityPrescriptionKey(ex))||'';
-    try{
-      const local=JSON.parse(anterior);
-      return local?.coach===indicada?local.elegida:indicada;
-    }catch(e){return indicada||anterior;}
-  };
+  const intensidadGuardada=isViewingPast?(_wSnap?.exec?.intensity||{}):ftLeerIntensidadGuardada(user,wk.id);
   const getIntensityExecution=(ex)=>{
-    if(isViewingPast){
-      const snap=_wSnap?.exec?.intensity?.[activeSess]||{};
-      if(Object.prototype.hasOwnProperty.call(snap,String(ex.id)))return snap[String(ex.id)]||'';
-      if(Object.prototype.hasOwnProperty.call(snap,ex.id))return snap[ex.id]||'';
-      const ownPast=localStorage.getItem(intensityExecutionKey(ex));
-      return ownPast===null?'':ownPast; // jamás caer a la prescripción actual al mirar pasado
-    }
-    const own=localStorage.getItem(intensityExecutionKey(ex));
-    if(own!==null)return own;
-    return getIntensityPrescription(ex);
+    const id=ex.origId??ex.id;
+    if(isViewingPast&&intensidadGuardada[activeSess]?.[id]!=null)return intensidadGuardada[activeSess][id];
+    const registro=localStorage.getItem(ftClaveIntensidad(user,wk.id,activeSess,id));
+    const registroLegado=String(ex.id)!==String(id)?localStorage.getItem(ftClaveIntensidad(user,wk.id,activeSess,ex.id)):null;
+    return registro??registroLegado??intensidadGuardada[activeSess]?.[id]??'';
   };
   const setIntensityTechnique=(ex,val)=>{
     if(isViewingPast||isViewingFuture)return;
-    const cur=getIntensityExecution(ex);
-    const next=cur===val?'':val;
-    localStorage.setItem(intensityExecutionKey(ex),next);
-    // Una selección positiva actualiza la prescripción futura. Desmarcar sólo afecta esta exposición.
-    if(next)localStorage.setItem(intensityPrescriptionKey(ex),JSON.stringify({coach:tecnicaCoach(ex),elegida:next}));
+    const id=ex.origId??ex.id;
+    if(!_ftSafeSetItem(ftClaveIntensidad(user,wk.id,activeSess,id),val)){
+      setEntrenoError('No pudimos guardar la técnica en este dispositivo.');
+      return;
+    }
+    setEntrenoError('');
     setSaved(false);
-    setOpenTec(x=>x===ex.id?null:ex.id);
+    actualizarIntensidad(n=>n+1);
   };
 
   const prevBestSet=(ex)=>{
@@ -2052,6 +2051,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   const aproximaciones=(carga,protocolo)=>{
     const pasos=protocolo==='base'||protocolo==='rehab'?[[12,0.75]]:[[12,0.5],[6,0.75]];
     return h('div',{style:{marginBottom:'8px',fontSize:'11px',color:'#64748B',background:'#F8FAFC',borderRadius:'7px',padding:'7px 9px'}},
+      h('div',{style:{marginBottom:'3px'}},'Son series de calentamiento. Hacelas antes de las efectivas.'),
       pasos.map(([reps,pct],i)=>{
         const kg=aproxUtil(carga,pct);
         return h('div',{key:pct,style:{padding:'3px 0'}},
@@ -2370,7 +2370,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
         )
       ),
     sessGroups.length>0&&h('div',{id:'ft-entreno-sesion',style:card},
-      h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:toggleSessionNo,'aria-pressed':!!sessionNo[activeSess]},sessionNo[activeSess]?'Deshacer · sesión no realizada':'No realicé esta sesión')
+      h('p',{style:{fontSize:'11px',margin:'0 0 8px'}},'Si lo hiciste, cargá el dato real (kg, reps o cumplimiento). Si no lo hiciste, marcá «No lo hice».'),
+      h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:toggleSessionNo,'aria-pressed':!!sessionNo[activeSess]},sessionNo[activeSess]?'Deshacer · sesión no realizada':'No lo hice · sesión')
     ),
     sessionNo[activeSess]?null:sessGroups.length===0
       ? h('div',{style:{...card,textAlign:'center',padding:'30px 20px'}},h('div',{style:{fontSize:'30px',marginBottom:'10px'}},'📋'),h('div',{style:{fontSize:'14px',color:'#999',fontWeight:'600'}},'Esta sesión no tiene ejercicios asignados'),h('div',{style:{fontSize:'11px',color:'#bbb',marginTop:'6px'}},'La planificación se modifica desde el panel del coach.'))
@@ -2384,6 +2385,10 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
             const fuerzaCerrada=bloque==='fuerza'&&semEnBloque>8;
             const confirmacion=bloque==='base'?'buena_tecnica':bloque==='rehab'?'sin_dolor':'si';
             const confirmacionTexto=confirmacion==='buena_tecnica'?'Cumplí con buena técnica':confirmacion==='sin_dolor'?'Cumplí sin dolor':'Cumplí';
+            const tecnicaPautada=TECNICAS.find(t=>t.id===cfg.detalle?.[activeSess]?.[String(ex.origId??ex.id)]?.tecnica);
+            const tecnicaReal=bloque==='intensidad'?getIntensityExecution(ex):'';
+            const ayudaTecnica=tecnicaPautada||TECNICAS.find(t=>t.id===tecnicaReal);
+            const omisionIntensidad=omission(activeSess,ex.origId??ex.id);
             const nk=nKg(ex),to=tut===ex.id,prev=prevBestSet(ex);
             const kgPautado=ftKgPositivo(getKg(ex));
             const previaRehab=bloque==='rehab'?ftUltimaRehab(hist,wk.num,activeSess,ex.id):null;
@@ -2405,7 +2410,7 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
               to&&ex.url&&h('div',{style:{background:'#EBF4FF',border:'1px solid rgba(55,138,221,0.2)',borderRadius:'8px',padding:'10px 12px',marginBottom:'10px'}},h('a',{href:ex.url,target:'_blank',rel:'noreferrer',style:{fontSize:'13px',color:B,fontWeight:'600',textDecoration:'none'}},'▶ Ver video tutorial')),
               phone&&!isViewingFuture&&h('div',{style:{marginBottom:8}},
                 h('a',{href:ftCoachWhatsApp(phone,'Hola, soy '+user+'. Te envío un video de '+ex.n+' · sesión '+activeSess+' · '+ftNamedWeek(user,wk.id)+'.'),target:'_blank',rel:'noreferrer',style:{color:'#6ee7b7',fontSize:12}},'Enviar video por WhatsApp'),
-                h('p',{style:{fontSize:10,color:'#B9BBC7'}},'Se abre un mensaje. Adjuntá el video antes de enviarlo.')),
+                h('p',{style:{fontSize:10,color:'#B9BBC7'}},'Grabá una serie donde se vea el movimiento completo. Adjuntala al mensaje de WhatsApp.')),
               videoFeedback.filter(v=>v.Sesion===activeSess&&(v.EjercicioID?String(v.EjercicioID)===String(ex.id):ftNormKey(v.Ejercicio)===ftNormKey(ex.n))).map(v=>
                 h('div',{key:v.VideoID,style:{...card,marginBottom:8}},h('strong',null,'Corrección de tu video'),h('p',null,v.Feedback))),
               h('div',{style:{marginBottom:'8px'}},
@@ -2453,6 +2458,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     h('div',{style:{marginBottom:'10px',background:'#F3E8FF',border:'1px solid #D8B4FE',borderRadius:'8px',padding:'10px'}},
                       h('div',{style:{fontSize:'12px',fontWeight:'800',color:'#7E22CE'}},'TEST INICIAL · 3–5 reps'),
                       h('div',{style:{fontSize:'11px',color:'#9333EA',margin:'4px 0 8px'}},'Antes del test hacé aproximaciones progresivas con cargas menores. Cuando estés preparado, elegí una carga con la que estimes alcanzar el fallo técnico entre 3 y 5 reps y anotá kg + reps reales.'),
+                      h('p',{style:{fontSize:'11px',margin:'4px 0'}},FT_FALLO_TECNICO),
+                      h('details',{style:{fontSize:'11px',margin:'4px 0 8px'}},
+                        h('summary',null,'¿Qué es el e1RM?'),h('p',null,FT_E1RM_AYUDA)),
                       h('div',{style:{display:'flex',gap:'8px'}},
                         h('input',{type:'text',inputMode:'decimal',placeholder:'kg',value:t.kg||'',disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),kg:e.target.value}})),style:{...inp,textAlign:'center'}}),
                         h('input',{type:'text',inputMode:'numeric',placeholder:'3–5 reps',value:t.reps||'',disabled:isViewingPast||isViewingFuture,onChange:e=>setRmTest(q=>({...q,[ex.id]:{...(q[ex.id]||{}),reps:e.target.value}})),style:{...inp,textAlign:'center'}})
@@ -2464,6 +2472,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     ),
                     h('div',{style:{marginBottom:'10px',background:'#FFF7ED',border:'1px solid #FED7AA',borderRadius:'8px',padding:'10px'}},
                       h('div',{className:'ft-backoff-dose'},'Back-off · 1×70% · '+(backKg?backKg+' kg · ':'')+'fallo técnico'),
+                      h('p',{style:{fontSize:'11px',color:'#7C2D12',margin:'6px 0'}},'Es la serie que va después del trabajo principal. Usá la carga indicada y anotá las reps que hiciste.'),
+                      h('p',{style:{fontSize:'11px',color:'#7C2D12',margin:'4px 0'}},FT_FALLO_TECNICO),
                       h('div',{style:{display:'flex',alignItems:'center',gap:'7px',marginTop:'8px'}},
                         h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:!ref||isViewingPast||isViewingFuture||!!omission(activeSess,ex.origId??ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),(omission(activeSess,ex.origId??ex.id).backoff||ftRepsPositivas(bo.reps)===null)&&h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.origId??ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.origId??ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
                       )
@@ -2516,6 +2526,8 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                   ),
                   h('div',{id:'ft-ejercicio-'+(ex.origId??ex.id)+'-backoff',style:{marginBottom:'10px',background:'#FFF7ED',border:'1px solid #FED7AA',borderRadius:'8px',padding:'10px'}},
                     h('div',{className:'ft-backoff-dose'},'Back-off · 1×70% · '+(backKg?backKg+' kg · ':'')+'fallo técnico'),
+                      h('p',{style:{fontSize:'11px',color:'#7C2D12',margin:'6px 0'}},'Es la serie que va después del trabajo principal. Usá la carga indicada y anotá las reps que hiciste.'),
+                      h('p',{style:{fontSize:'11px',color:'#7C2D12',margin:'4px 0'}},FT_FALLO_TECNICO),
                     h('div',{style:{display:'flex',alignItems:'center',gap:'7px',marginTop:'8px'}},
                       h('input',{type:'text',inputMode:'numeric',placeholder:'Anotá las reps',value:bo.reps||'',disabled:!ref||isViewingPast||isViewingFuture||!!omission(activeSess,ex.origId??ex.id).backoff,onChange:e=>setBackoffReps(ex,e.target.value),style:{...inp,textAlign:'center',maxWidth:'150px'}}),(omission(activeSess,ex.origId??ex.id).backoff||ftRepsPositivas(bo.reps)===null)&&h('button',{type:'button',onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,'backoff'),style:{border:'1px solid #D97706',borderRadius:'7px',background:omission(activeSess,ex.origId??ex.id).backoff?'#FED7AA':'#fff',color:'#9A3412',fontSize:'10px',padding:'6px'}},omission(activeSess,ex.origId??ex.id).backoff?'↶ Back-off omitido':'No realicé back-off')
                     )
@@ -2576,9 +2588,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                       canSetLoad&&i===0&&sugerir&&h('button',{type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,String(suggested)),style:{background:'transparent',color:'#FFB380',border:'none',padding:'7px 0 1px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},'Usé '+suggested+' kg'),
                       canSetLoad&&i>0&&ftSerieKgRegistrado(previousKg)&&h('button',{className:'ft-series-same',type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,previousKg),title:previousKg+' kg','aria-label':'Usar misma carga: '+previousKg+' kg'},'Usar misma carga'),
                       below&&canSetLoad&&h('div',{className:'ft-series-warning'},'Considerá bajar la carga'),
-                      canSetLoad&&!hasReps&&h('div',{className:'ft-series-hint'},sugerir?'Confirmá esta carga solo si fue la que usaste.':'Anotá los kg que usaste'),
+                      canSetLoad&&!hasReps&&h('div',{className:'ft-series-hint'},sugerir?'La carga sugerida es una referencia. Confirmala solo si fue la que usaste.':'Anotá los kg que usaste'),
                       isRecorded&&h('div',{style:{fontSize:'10px',color:'#B9EBD2',marginTop:'6px'}},'✓ Serie completa'),
-                      !exOmit&&(isOmit||!hasKg&&!hasReps)&&h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':'No realicé esta serie')
+                      !exOmit&&(isOmit||!hasKg&&!hasReps)&&h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':'No lo hice · serie')
                     );
                   })
                 ),
@@ -2593,27 +2605,40 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                 bloque==='base'&&getBaseProto(ex.id)==='no'&&h('div',{style:{marginTop:'8px',fontSize:'12px',color:'#666',fontWeight:'600'}},'Próxima exposición: mantené '+getKg(ex)+' kg'),
                 bloque==='rehab'&&getBaseProto(ex.id)&&h('div',{style:{marginTop:'8px',fontSize:'12px',color:'#666',fontWeight:'600'}},getBaseProto(ex.id)==='sin_dolor'&&kgPautado?'Próxima exposición: sugerencia '+ftRehabMasCinco(kgPautado)+' kg (+5%).':'Registro guardado. Mantené la carga pautada.')
               ),
-              bloque==='intensidad'&&h('div',{style:{marginTop:'10px',background:'#EBF4FF',border:'1px solid rgba(55,138,221,0.2)',borderRadius:'10px',padding:'10px'}},
-                h('div',{style:{fontSize:'12px',fontWeight:'800',color:B,marginBottom:'7px'}},'Técnica de intensificación'),
-                h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}},
-                  TECNICAS.map(t=>{const sel=getIntensityExecution(ex)===t.id;return h('button',{key:t.id,disabled:isViewingPast||isViewingFuture,onClick:()=>setIntensityTechnique(ex,t.id),style:{background:sel?B:'#fff',color:sel?'#fff':B,border:'1px solid '+B,borderRadius:'18px',padding:'4px 8px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},t.n);})
+              bloque==='intensidad'&&h('div',{style:{marginTop:'10px',background:'#EBF4FF',color:'#263951',border:'1px solid rgba(55,138,221,0.2)',borderRadius:'10px',padding:'10px'}},
+                h('div',{style:{fontSize:'12px',fontWeight:'800'}},'Técnica de intensificación'),
+                h('p',{style:{fontSize:'11px',margin:'6px 0'}},tecnicaPautada?'Indicada: '+tecnicaPautada.n:'Indicada: a elección'),
+                h('p',{style:{fontSize:'11px',margin:'6px 0'}},FT_FALLO_TECNICO+(tecnicaPautada?' Después, agregá la técnica pautada.':'')),
+                h('details',{style:{fontSize:'11px',margin:'6px 0'}},
+                  h('summary',null,ayudaTecnica?'Cómo hacerla':'Cómo hacer las técnicas'),
+                  ayudaTecnica?h('p',null,ayudaTecnica.d):h('ul',{style:{paddingLeft:'18px'}},
+                    TECNICAS.map(t=>h('li',{key:t.id,style:{marginBottom:'4px'}},h('strong',null,t.n+' · '),t.d)))
                 ),
-                getIntensityExecution(ex)&&h('div',{style:{fontSize:'10px',color:'#555',marginTop:'7px'}},'Técnica seleccionada: '+(TECNICAS.find(t=>t.id===getIntensityExecution(ex))?.n||getIntensityExecution(ex)))
+                h('p',{style:{fontSize:'11px',margin:'6px 0'}},'En Reps, anotá las reps del primer fallo. Las adicionales quedan fuera del casillero.'),
+                h('div',{style:{fontSize:'11px',fontWeight:'800',margin:'8px 0 5px'}},'¿Qué hiciste hoy?'),
+                h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}},
+                  [...TECNICAS,{id:FT_INTENSIDAD_NO_REALIZADA,n:'No la hice'}].map(t=>{
+                    const sel=tecnicaReal===t.id;
+                    return h('button',{key:t.id,type:'button','aria-pressed':sel,
+                      disabled:isViewingPast||isViewingFuture||!!omisionIntensidad.all||!!omisionIntensidad.r1,
+                      onClick:()=>setIntensityTechnique(ex,t.id),
+                      style:{background:sel?'#225B91':'#fff',color:sel?'#fff':'#225B91',border:'1px solid #225B91',borderRadius:'18px',padding:'4px 8px',fontSize:'11px',fontWeight:'700'}},t.n);
+                  })
+                )
               ),
               nk&&bloque!=='base'&&h('div',{style:{background:'#EAF7F2',border:'1px solid #A3DFC8',borderRadius:'8px',padding:'10px 12px',display:'flex',justifyContent:'space-between',alignItems:'center'}},h('span',{style:{fontSize:'12px',color:G,fontWeight:'600'}},'Próxima sesión'),h('span',{style:{fontWeight:'800',color:G,fontSize:'15px'}},'↑ '+nk+' kg'))
               ),
-              h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitExercise(activeSess,ex.origId??ex.id),style:{width:'100%',background:omission(activeSess,ex.origId??ex.id).all?'#FEE2E2':'#F8FAFC',color:omission(activeSess,ex.origId??ex.id).all?'#991B1B':'#52525B',border:'1px solid #E5E7EB',borderRadius:'8px',padding:'8px',marginBottom:'9px',fontWeight:'800',fontSize:'11px'}},omission(activeSess,ex.origId??ex.id).all?'↶ Deshacer · ejercicio no realizado':'No realicé este ejercicio')
+              h('button',{type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitExercise(activeSess,ex.origId??ex.id),style:{width:'100%',background:omission(activeSess,ex.origId??ex.id).all?'#FEE2E2':'#F8FAFC',color:omission(activeSess,ex.origId??ex.id).all?'#991B1B':'#52525B',border:'1px solid #E5E7EB',borderRadius:'8px',padding:'8px',marginBottom:'9px',fontWeight:'800',fontSize:'11px'}},omission(activeSess,ex.origId??ex.id).all?'↶ Deshacer · ejercicio no realizado':'No lo hice · ejercicio')
             );
           };
-          const tecBanner=null;
           if(isBiserie){
             return h('div',{key:'g'+gi,style:card},
               h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'12px'}},h('div',{style:{flex:1,height:'1px',background:'rgba(0,0,0,0.08)'}}),h('span',{style:{fontSize:'10px',fontWeight:'800',color:'#999',letterSpacing:'0.1em'}},group.length===2?'BISERIE':group.length===3?'TRISERIE':'SERIE GIGANTE'),h('div',{style:{flex:1,height:'1px',background:'rgba(0,0,0,0.08)'}})),
-              group.map(ex=>exCard(ex)),
-              tecBanner
+              h('p',{style:{fontSize:'11px',margin:'0 0 9px'}},'Hacé una serie de cada ejercicio, seguidos en el orden que aparece. El descanso es al terminar la ronda.'),
+              group.map(ex=>exCard(ex))
             );
           }
-          return h('div',{key:'g'+gi,style:card},exCard(group[0]),tecBanner);
+          return h('div',{key:'g'+gi,style:card},exCard(group[0]));
         })
   );
 }
@@ -2915,11 +2940,14 @@ function Diet({hab,wk,user,menusVer,pautaDieta}){
      [['KcalObjetivo','Energía','kcal'],['PObjetivo','Proteína','g'],['CObjetivo','Carbohidratos','g'],['GObjetivo','Grasas','g']].map(([k,t,u])=>{
        const v=ftOptionalNumber(pautaDieta[k]);return h('div',{key:k},v>0&&[t+' ',h('strong',{key:'valor',className:'ft-diet-macro-value'},formato.format(v)+' '+u)]);
      })),
-   h('p',{className:'ft-diet-help'},'Elegí 3 o 4 comidas para ver las porciones.'),
+   h('p',{className:'ft-diet-help'},'Elegí la distribución que vas a usar. La app te muestra las porciones para cubrir la pauta de todo el día.'),
    h('div',null,[3,4].map(n=>boton(n+' comidas',n===distribucion,()=>setDistribucion(n)))),
-   h('p',{className:'ft-diet-help'},'Usa porciones de referencias o una balanza para pesar los gramos. La cantidad importa tanto como el alimento'),
+   h('p',{className:'ft-diet-help'},'Usá las referencias de porción o pesá los gramos con una balanza.'),
    h('div',null,['CRUDO','COCIDO'].map(m=>boton(m==='CRUDO'?'Crudo':'Cocido',m===estadoPeso,()=>setEstadoPeso(m)))),
+   h('p',{className:'ft-diet-help'},'Crudo o cocido te muestra las porciones según cómo estés pesando el alimento.'),
+   h('p',{className:'ft-diet-help'},'Elegí A o B en cada comida. Podés hacer desayuno A, almuerzo B y cena A.'),
    h('details',{style:{marginTop:10}},h('summary',{style:{cursor:'pointer'}},'Confirmar dieta o sugerir cambios'),
+     h('p',{style:{fontSize:11}},'Si necesitás cambiar un ingrediente, usá «Sugerir cambios» y contame qué alternativa tenés.'),
      phone&&h('p',{style:{fontSize:11}},'Se abre WhatsApp. Revisá y enviá el mensaje.'),
      phone?['Confirmar dieta','Sugerir cambios'].map((label,i)=>h('a',{key:label,style:{display:'block',marginTop:7,color:'#bcf3d4'},target:'_blank',rel:'noreferrer',
        href:ftCoachWhatsApp(phone,i?'Hola, soy '+user+'. Quiero sugerir este cambio a mi pauta '+(pautaDieta.VersionPauta||'vigente')+': ':'Hola, soy '+user+'. Confirmo mi pauta nutricional '+(pautaDieta.VersionPauta||'vigente')+'.')},label)):
@@ -3242,6 +3270,9 @@ function MiSemana({nut,setNut,hab,setHab,setSaved,pp,pc,cfg,nutriConfirmado,onEn
       open[i]&&h('div',{style:{padding:'0 14px 14px',borderTop:'1px solid #eee'}},
         h('div',{style:{fontSize:'12px',fontWeight:'900',marginTop:'12px'}},'Al despertar'),
         measure(d,i,'😴 Sueño (h)','sleepHours','h','no_dormi','7–9 h'),
+        h('details',{style:{fontSize:'11px',margin:'6px 0'}},
+          h('summary',null,'Cómo medirte'),
+          h('p',null,'Medite y pesate en ayunas, después de la primera orina y siempre en las mismas condiciones.')),
         h('div',{className:'ft-paired-fields'},
           measure(d,i,'⚖️ Peso (kg)','weight','kg','no_medi','kg'),
           measure(d,i,'📏 Cintura (cm)','waist','cm','no_medi','cm')
@@ -3251,10 +3282,10 @@ function MiSemana({nut,setNut,hab,setHab,setSaved,pp,pc,cfg,nutriConfirmado,onEn
         chips([[3,'3 comidas'],[4,'4 comidas']],dc,n=>{if(n===3||n===4){const ids=n===4?[...FT_V9_MEAL_IDS]:dayMealIds.length===3&&!officialMenu?dayMealIds:['desayuno','almuerzo','cena'];setDay(i,ftV9ChangeMealIds(d,ids));}}),
         !officialMenu&&h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap',marginTop:'6px'}},FT_V9_MEAL_IDS.map(id=>
            h('button',{key:id,type:'button',onClick:()=>{if(dc===4&&dayMealIds.includes(id)){setDay(i,ftV9ChangeMealIds(d,dayMealIds.filter(x=>x!==id)));}else if(dc===3&&!dayMealIds.includes(id)){const oldId=dayMealIds[dayMealIds.length-1];setDay(i,ftV9ChangeMealIds(d,dayMealIds.filter(x=>x!==oldId).concat(id)));}},style:{fontSize:'10px',border:'1px solid #DDD',borderRadius:'7px',padding:'6px',background:dayMealIds.includes(id)?'#ECFDF5':'#fff'}},(dayMealIds.includes(id)?'✓ ':'')+FT_V9_MEAL_LABELS[id]))),
-        h('div',{style:{fontSize:'10px',color:'#A8A8AE',marginTop:'6px'}},'Elegí 3 o 4 según cómo organizaste ese día. Si salteaste una de esas comidas, marcá No comí.'),
+        h('div',{style:{fontSize:'10px',color:'#A8A8AE',marginTop:'6px'}},'Marcá la distribución que organizaste ese día. Si salteaste una comida prevista, elegí «No comí».'),
         dayMeals.map((m,mi)=>h('div',{key:m,id:'ft-registro-'+i+'-comida-'+(mi+1),style:{padding:'10px 0',borderBottom:'1px solid #D5DDE5',color:'#111827'}},
           h('div',{style:{fontSize:'12px',fontWeight:'800'}},m),
-          chips([['ok','Comí A/B y respeté porciones'],['qty','Comí A/B pero no seguí las porciones'],['other','Comí otra cosa'],['no_comio','No comí']],
+          chips([['ok','Comí A/B y respeté porciones'],['qty','Comí A/B, pero no respeté las porciones o no sé cuánto comí'],['other','Comí otra cosa'],['no_comio','No comí']],
             (d.meals||[])[mi]||'',v=>{
               const ms=[...(d.meals||['','','',''])];ms[mi]=v;
               const pr=[...(d.mealProof||['','','',''])];if(v!=='ok')pr[mi]='';
@@ -3270,6 +3301,7 @@ function MiSemana({nut,setNut,hab,setHab,setSaved,pp,pc,cfg,nutriConfirmado,onEn
         h('div',{className:'ft-paired-fields',style:{marginTop:'13px'}},
           measure(d,i,'💧 Agua (L)','water','L','no_tome','ej. 2,5'),
           h('div',{className:'ft-log-field',id:'ft-registro-'+i+'-caminata'},h('div',{style:{fontSize:'11px',fontWeight:'800'}},'🚶 Caminata / actividad'),
+            h('p',{style:{fontSize:'11px',margin:'4px 0'}},'Anotá la caminata que registraste, en minutos o kilómetros. Si no caminaste, marcalo.'),
             chips([['km','Km'],['min','Minutos']],d.stepsUnit||'km',v=>setDay(i,{stepsUnit:v||'km',closed:false})),
             numInput(d.steps,v=>setDay(i,{steps:v,stepsStatus:v?'valor':'',closed:false}),'Cantidad'),
             chips([['no_camine','No caminé']],d.stepsStatus,v=>setDay(i,{stepsStatus:v,steps:v?'':d.steps,closed:false})))
@@ -3284,6 +3316,7 @@ function MiSemana({nut,setNut,hab,setHab,setSaved,pp,pc,cfg,nutriConfirmado,onEn
       faltantes.map((item,i)=>h('div',{key:i,style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',marginTop:'8px'}},
         h('span',null,item.text),h('button',{type:'button',onClick:()=>goTo(item),'aria-label':'Ir a '+item.text},'Ir')))
     ),
+    h('p',{style:{fontSize:'11px',textAlign:'center',margin:'8px 0'}},'Guardar progreso guarda lo que cargaste. Enviar reporte me manda la semana para que la revise.'),
     h('button',{type:'button',onClick:()=>{
       if(faltantes.length){setShowPending(true);return;}
       setShowPending(false);onEnviarReporte();
@@ -3349,6 +3382,7 @@ function Hiit({cfg,hiitData,setHiitData,setSaved,initialSession,readOnly}){
       // Cumplimiento
       h('div',{style:{marginBottom:'14px'},inert:readOnly?'':undefined},
         h('div',{style:{fontSize:'13px',fontWeight:'700',marginBottom:'8px'}},'¿Completaste la sesión como estaba pautada?'),
+        h('p',{style:{fontSize:'11px',margin:'4px 0 8px'}},'Marcá «Cumplí» si completaste el protocolo en distancia y tiempo. Si una de las dos no se cumplió, marcá «No cumplí».'),
         h('div',{style:{display:'flex',gap:'8px'}},
           h(SelBtn,{val:'Cumplí',cur:getReg(curS.id,'cumple')==='Sí'?'Cumplí':'',onClick:()=>setReg(curS.id,'cumple','Sí'),color:G}),
           h(SelBtn,{val:'No cumplí',cur:['No','Parcial'].includes(getReg(curS.id,'cumple'))?'No cumplí':'',onClick:()=>setReg(curS.id,'cumple','No'),color:R})
@@ -4263,6 +4297,7 @@ function App(){
         semanaBloque:semanaBloqueSave,
         fuerzaProtocolo:bloqueSave==='fuerza'?(fuerzaProtocolosSave[semanaBloqueSave]||null):null
       };
+      const intensidadGuardada=ftLeerIntensidadGuardada(user,wk.id);
       const execMeta={exerciseIds:ftReadWeekEquivalents(user,cfg),baseProto:{},forceProto:{},intensity:{},forceTests:{},forceRefs:{},forceFinalRefs:{},forceInitial:{},forceBackoff:{},omitSeries:{}};
       try{execMeta.omitSeries=JSON.parse(localStorage.getItem(`ase_${user}_omitSeries_${wk.id}`)||'{}')||{};}catch(_e){}
       try{execMeta.sessionNotDone=JSON.parse(localStorage.getItem(`ase_${user}_sessionNotDone_${wk.id}`)||'{}')||{};}catch(_e){}
@@ -4270,7 +4305,7 @@ function App(){
         try{execMeta.baseProto[sess]=JSON.parse(localStorage.getItem(`ase_${user}_baseProto_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         try{execMeta.forceProto[sess]=JSON.parse(localStorage.getItem(`ase_${user}_forceProto_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         const ids=(cfg?.assign?.[sess]||[]).flat(Infinity).map(String);
-        ids.forEach(function(id){const inicio=Number(ftFichaEjercicio(cfg,sess,id)?.inicio)||bloqueInicioSave;const indicador=localStorage.getItem(`ase_${user}_intensity_${wk.id}_${sess}_${id}`);const iv=indicador??cfg.detalle?.[sess]?.[id]?.tecnica;if(iv){if(!execMeta.intensity[sess])execMeta.intensity[sess]={};execMeta.intensity[sess][id]=iv;}const rv=localStorage.getItem(`ase_${user}_rmRef_b${inicio}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRef_${sess}_${id}`);if(rv){if(!execMeta.forceRefs[sess])execMeta.forceRefs[sess]={};execMeta.forceRefs[sess][id]=rv;}const rfv=localStorage.getItem(`ase_${user}_rmRefFinal_b${inicio}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRefFinal_${sess}_${id}`);if(rfv){if(!execMeta.forceFinalRefs[sess])execMeta.forceFinalRefs[sess]={};execMeta.forceFinalRefs[sess][id]=rfv;}try{const fi=JSON.parse(localStorage.getItem(`ase_${user}_forceInitial_b${inicio}_${sess}_${id}`)||'null');if(fi){if(!execMeta.forceInitial[sess])execMeta.forceInitial[sess]={};execMeta.forceInitial[sess][id]=fi;}}catch(_e){}});
+        ids.forEach(function(id){const inicio=Number(ftFichaEjercicio(cfg,sess,id)?.inicio)||bloqueInicioSave;const iv=localStorage.getItem(ftClaveIntensidad(user,wk.id,sess,id))??intensidadGuardada[sess]?.[id];if(iv===FT_INTENSIDAD_NO_REALIZADA||TECNICAS.some(t=>t.id===iv)){(execMeta.intensity[sess]||={})[id]=iv;}const rv=localStorage.getItem(`ase_${user}_rmRef_b${inicio}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRef_${sess}_${id}`);if(rv){if(!execMeta.forceRefs[sess])execMeta.forceRefs[sess]={};execMeta.forceRefs[sess][id]=rv;}const rfv=localStorage.getItem(`ase_${user}_rmRefFinal_b${inicio}_${sess}_${id}`)||localStorage.getItem(`ase_${user}_rmRefFinal_${sess}_${id}`);if(rfv){if(!execMeta.forceFinalRefs[sess])execMeta.forceFinalRefs[sess]={};execMeta.forceFinalRefs[sess][id]=rfv;}try{const fi=JSON.parse(localStorage.getItem(`ase_${user}_forceInitial_b${inicio}_${sess}_${id}`)||'null');if(fi){if(!execMeta.forceInitial[sess])execMeta.forceInitial[sess]={};execMeta.forceInitial[sess][id]=fi;}}catch(_e){}});
         try{execMeta.forceTests[sess]=JSON.parse(localStorage.getItem(`ase_${user}_rmTest_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
         try{execMeta.forceBackoff[sess]=JSON.parse(localStorage.getItem(`ase_${user}_forceBackoff_${wk.id}_${sess}`)||'{}')||{};}catch(e){}
       });
