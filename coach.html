@@ -1128,7 +1128,7 @@ function FtPhasePanel({name,rutina,weeks,medicionesHistoricas,phaseRows,onRefres
     if(Array.isArray(js)&&js.some(x=>String(x.VersionId)===uid)){seen=true;break;}
    }
    if(!seen)throw new Error('No se verificó el guardado en ObjetivosFase. No se declara como guardado.');
-   setMsg('Fase guardada y verificada en Sheets.');if(onRefresh)onRefresh();
+   setMsg('Fase guardada y verificada en Sheets.');ftCoachAvisar('Fase guardada.');if(onRefresh)onRefresh();
   }catch(e){setMsg(String(e?.message||e));}finally{setSaving(false);}
  }
  const inpt={width:'100%',border:'1px solid #ddd',borderRadius:'7px',padding:'10px',fontSize:'13px',marginTop:'4px'};
@@ -1212,6 +1212,7 @@ function FTV9HabitosPanel({name,asesoradoId,rutina}){
       let ok=false;
       for(let i=0;i<3;i++){const list=await load();if(list.some(x=>String(x.VersionId)===uid)){ok=true;break;}await new Promise(r=>setTimeout(r,800));}
       setMessage(ok?'✓ Pauta guardada y confirmada en Sheets.':'No se confirmó el guardado. No cambies la pauta hasta verificar en Sheets.');
+      if(ok)ftCoachAvisar('Pauta de hábitos guardada.');
     }catch(e){setMessage('No se confirmó el guardado. '+String(e.message||e));}
     setBusy(false);
   };
@@ -1292,6 +1293,8 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
       await ftV9SaveVerified({action:'guardarRutina',asesorado:name,bloque:bloqueFinal},'rutinas',r=>
         String(r.Asesorado||'').trim().toLowerCase()===String(name).trim().toLowerCase()&&
         String(r.Bloque||'').toLowerCase()===String(bloqueFinal||'').toLowerCase());
+      setShowDiag(false);
+      ftCoachAvisar('Diagnóstico confirmado.');
       if(onRefresh)onRefresh();
     }catch(err){alert('El cambio no quedó completamente confirmado: '+String(err.message||err));}
     finally{setConfirmando(false);}
@@ -1556,15 +1559,17 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
     var decStr=typeof decision==='object'?(decision.nota||decision.mje||''):decision;
     var latSemanID=lat?lat.SemanID:'';
     var payload={action:'decision',asesorado:name,bloque:bloqueActual,semanaEnBloque:semanasEnBloque,decision:decStr,nota:typeof decision==='object'?decision.mje:'',SemanID:latSemanID};
-    fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
-      .finally(function(){
-        setArbolSaving(false);
+    ftOfPost(payload)
+      .then(function(){
+        ftCoachAvisar('Decisión guardada.');
         setArbolDone(typeof decision==='object'?decision:{mje:decision,nota:decision,tipo:''});
         try{
           var key='coach_cp_'+name.trim().toLowerCase()+'_'+latSemanID;
           localStorage.setItem(key,'1');
         }catch(e){}
-      });
+      })
+      .catch(e=>ftCoachAvisar(String(e.message||e),true))
+      .finally(()=>setArbolSaving(false));
   }
 
   // Checkpoint semanal — 4 preguntas siempre
@@ -1900,7 +1905,7 @@ function VideoPanel({name}){
     const payload={action:'videofeedback',asesorado:name,sesion:v.Sesion||'',ejercicio:v.Ejercicio||'',url:v.URL||'',feedback:texto,fecha:v.Fecha||''};
     ftV9SaveVerified(payload,'videos',r=>String(r.Asesorado||'').trim().toLowerCase()===String(name).trim().toLowerCase()&&
       String(r.URL||'')===String(v.URL||'')&&String(r.Feedback||'').trim()===texto)
-      .then(()=>setSavedIdx(s=>({...s,[vk]:true}))).catch(err=>alert(String(err.message||err))).finally(()=>setSaving(null));
+      .then(()=>{setSavedIdx(s=>({...s,[vk]:true}));ftCoachAvisar('Corrección de video guardada.');}).catch(err=>alert(String(err.message||err))).finally(()=>setSaving(null));
   }
   if(loading)return h('div',{style:{...card,textAlign:'center',color:'#bbb',padding:'24px',fontSize:'12px'}},'Cargando videos…');
   if(!videos.length)return h('div',{style:{...card,textAlign:'center',color:'#999',padding:'24px',fontSize:'13px'}},'Este asesorado todavía no subió videos.');
@@ -1945,7 +1950,20 @@ function VideoPanel({name}){
         ),
         anterior&&h('div',{style:{fontSize:'11px',marginBottom:'8px',color:'#64748B'}},'Comparar con video anterior ('+String(anterior.Fecha||'sin fecha')+'): ',h('a',{href:anterior.URL,target:'_blank',rel:'noreferrer'},'▶ Abrir anterior')),
         h('div',{style:{fontSize:'10px',color:'#64748B',marginBottom:'5px'}},'Progresión técnica: requiere valoración humana. Las cargas no demuestran mejoría técnica.'),
-        h('select',{defaultValue:String(v.ValoracionTecnica||''),onChange:e=>{const val=e.target.value;if(!val)return;fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({action:'ftVideoTecnica',asesorado:name,url:v.URL,valoracion:val})}).catch(()=>{});},style:{width:'100%',padding:'8px',marginBottom:'8px',borderRadius:'8px'}},
+        h('select',{defaultValue:String(v.ValoracionTecnica||''),onChange:async e=>{
+          const control=e.currentTarget,val=control.value;
+          if(!val)return;
+          control.disabled=true;
+          const previo=control.dataset.confirmado??String(v.ValoracionTecnica||'');
+          try{
+            await ftOfPost({action:'ftVideoTecnica',asesorado:name,url:v.URL,valoracion:val});
+            control.dataset.confirmado=val;
+            ftCoachAvisar('Valoración técnica guardada.');
+          }catch(error){
+            control.value=previo;
+            ftCoachAvisar(String(error.message||error),true);
+          }finally{control.disabled=false;}
+        },style:{width:'100%',padding:'8px',marginBottom:'8px',borderRadius:'8px'}},
           h('option',{value:''},'Valorar técnica (coach)'),h('option',{value:'mejoro'},'Mejoró'),h('option',{value:'igual'},'Sin cambios'),h('option',{value:'empeoro'},'Empeoró'),h('option',{value:'no_evaluable'},'No evaluable')),
         h('textarea',{value:fb[vk]||'',onChange:e=>{const val=e.target.value;setFb(s=>({...s,[vk]:val}));},placeholder:'Corrección técnica para el asesorado…',rows:2,style:{width:'100%',boxSizing:'border-box',border:'1px solid rgba(0,0,0,0.15)',borderRadius:'8px',padding:'8px',fontSize:'13px',resize:'vertical',fontFamily:'inherit'}}),
         h('button',{onClick:()=>guardarFeedback(v,vk),disabled:saving===vk||!((fb[vk]||'').trim()),style:{marginTop:'6px',background:saving===vk?'#ccc':AC,color:'#fff',border:'none',borderRadius:'8px',padding:'7px 14px',fontSize:'12px',fontWeight:'700',cursor:saving===vk?'default':'pointer'}},saving===vk?'Guardando…':savedIdx[vk]?'✓ Enviado — reenviar':'Enviar corrección')
@@ -2184,9 +2202,12 @@ function AuditoriaPanel({data,rutinas,decisiones}){
       cuadrante:aud.cuadrante,
       notas:aud.accion
     };
-    fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify(row)})
-      .then(function(){setSaved(function(prev){return Object.assign({},prev,{[name]:true});});})
-      .catch(function(){})
+    ftOfPost(row)
+      .then(function(){
+        setSaved(prev=>({...prev,[name]:true}));
+        ftCoachAvisar('Auditoría guardada.');
+      })
+      .catch(e=>ftCoachAvisar(String(e.message||e),true))
       .finally(function(){setSaving(null);});
   }
 
@@ -2372,7 +2393,7 @@ function VideosGlobal({onSelect,maestra,rutinas,ejercicios}){
     const payload={action:'videofeedback',asesorado:v.Asesorado||'',sesion:v.Sesion||'',ejercicio:v.Ejercicio||'',url:v.URL||'',videoId:v.VideoID||'',asesoradoId:v.AsesoradoID||'',feedback:texto,fecha:v.Fecha||''};
     ftV9SaveVerified(payload,'videos',r=>String(r.Asesorado||'').trim().toLowerCase()===String(v.Asesorado||'').trim().toLowerCase()&&
       (v.VideoID?String(r.VideoID)===String(v.VideoID):String(r.URL||'')===String(v.URL||''))&&String(r.Feedback||'').trim()===texto)
-      .then(()=>{setSavedVk(s=>({...s,[vk]:true}));reload();}).catch(err=>alert(String(err.message||err))).finally(()=>setSaving(null));
+      .then(()=>{setSavedVk(s=>({...s,[vk]:true}));ftCoachAvisar('Corrección de video guardada.');reload();}).catch(err=>alert(String(err.message||err))).finally(()=>setSaving(null));
   }
   if(loading)return h('div',{style:{maxWidth:'480px',margin:'0 auto',padding:'40px',textAlign:'center',color:'#999',fontSize:'13px'}},'Cargando videos…');
   const norm=x=>String(x||'').trim().toLowerCase();
@@ -2655,6 +2676,7 @@ function RutinaBuilder({name,rutina,ejercicios,onClose,onSaved}){
     try{
       await ftGuardarRutinaVerificada(payload);
       setMsg('✓ Rutina actualizada y comprobada en Sheets.');
+      ftCoachAvisar('Rutina guardada.');
       if(onSaved)onSaved();
     }catch(err){setMsg(String(err.message||err));}
     finally{setSaving(false);}
@@ -2774,6 +2796,9 @@ function ftCobrosDia(value){
   return Number.isInteger(n)&&n>=1&&n<=31?n:0;
 }
 function ftCobrosISO(d){return ftCobrosPeriodo(d)+'-'+String(d.getDate()).padStart(2,'0');}
+function ftCobrosDiaRenovacion(persona){
+  return ftCobrosDia(persona.DiaCobro)||(ftCobrosFecha(persona.FechaCobro)||ftCobrosFecha(persona.FechaInicio))?.getDate()||0;
+}
 function ftCobrosVencimiento(persona,fecha,cuota,hoy,pagado){
   const inicio=ftCobrosFecha(persona.FechaInicio||persona.FechaCobro);
   const base=ftCobrosFecha(persona.FechaCobro)||inicio;
@@ -2803,7 +2828,7 @@ function ftCobrosPagosVisibles(rows,cambios){
   return rows.filter(p=>!porCuota.has(ftCobrosPagoClave(p.AsesoradoID,p.MesNumero)))
     .concat([...porCuota.values()].filter(c=>c.pago).map(c=>c.pago));
 }
-function ftCrearColaPagos({enviar,leer,actualizar,mostrar}){
+function ftCrearColaPagos({enviar,leer,actualizar,mostrar,confirmar}){
   const trabajos=new Map(),porProcesar=[];
   let trabajando=false,revision=0;
   const pendientes=()=>[...trabajos.values()].some(c=>!c.error);
@@ -2833,12 +2858,14 @@ function ftCrearColaPagos({enviar,leer,actualizar,mostrar}){
           }catch(e){/* Conservar la última lectura válida. */}
         }
         if(rows)actualizar(rows);
+        const confirmados=[];
         for(const c of lote){
-          if(rows&&coincide(c,rows))trabajos.delete(c.key);
+          if(rows&&coincide(c,rows)){trabajos.delete(c.key);confirmados.push(c);}
           else trabajos.set(c.key,{...c,error:true});
         }
         revision++;
         notificar();
+        if(confirmados.length)confirmar?.(confirmados);
       }
     }finally{trabajando=false;}
   }
@@ -2975,20 +3002,23 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
     // Fecha de inicio, fecha de cobro y el MesNumero identifican una cuota; no usar fecha de pago para calcular el ciclo.
     return {periodo:ftCobrosPeriodo(mesPrev),mes:prev.n,monto:prev.precio,reconstruido:norm(prev.registro.Origen)==='reconstruido'};
   }
-  function fichaAbrir(a,reactivar=false){setFicha(idDe(a));setEdit({condicion:norm(a.CondicionCobro)==='no paga'?'No paga':'Paga',monto:String(a.PrecioCuota||''),fecha:String(Number(a.DiaCobro)||(ftCobrosFecha(a.FechaCobro)||ftCobrosFecha(a.FechaInicio))?.getDate()||''),estado:reactivar?'Activo':norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo',plan:norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online',desde:'actual'});setMsg('');}
+  function fichaAbrir(a,reactivar=false){setFicha(idDe(a));setEdit({condicion:norm(a.CondicionCobro)==='no paga'?'No paga':'Paga',monto:String(a.PrecioCuota||''),fecha:String(ftCobrosDiaRenovacion(a)||''),estado:reactivar?'Activo':norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo',plan:norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online',desde:'actual'});setMsg('');}
   async function saveFicha(a){
     const id=idDe(a),campo={};
     if(saving||cambiosPago.some(c=>!c.error&&norm(c.payload.asesoradoId)===norm(id)))return;
-    const precio=montoVal(edit.monto),dia=Number(edit.fecha);
+    const precio=montoVal(edit.monto),dia=ftCobrosDia(edit.fecha);
     const noPaga=edit.condicion==='No paga';
-    if(!noPaga&&!(precio>0)){setMsg('Ingresá un monto válido.');return;}
-    if(!noPaga&&(!Number.isInteger(dia)||dia<1||dia>31)){setMsg('Elegí un día de cobro entre 1 y 31.');return;}
-    const originalDia=Number(a.DiaCobro)||(ftCobrosFecha(a.FechaCobro)||ftCobrosFecha(a.FechaInicio))?.getDate()||0;
+    const montoEditado=String(edit.monto).trim()!==String(a.PrecioCuota||'').trim();
+    if(!noPaga&&(montoEditado||norm(a.CondicionCobro)==='no paga')&&!(precio>0)){
+      setMsg('Ingresá un monto válido.');return;
+    }
+    if(!dia&&(!noPaga||String(edit.fecha).trim())){setMsg('Elegí un día de renovación entre 1 y 31.');return;}
+    const originalDia=ftCobrosDiaRenovacion(a);
     const originalPlan=norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online';
     const originalEstado=norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo';
     if(precio!==montoVal(a.PrecioCuota)&&precio>0)campo.PrecioCuota=precio;
     if(edit.condicion!==(norm(a.CondicionCobro)==='no paga'?'No paga':'Paga'))campo.CondicionCobro=edit.condicion;
-    if(!noPaga&&dia!==originalDia){
+    if(dia&&dia!==originalDia){
       campo.FechaCobro=ftCobrosISO(ftCobrosVenc(hoy.getFullYear(),hoy.getMonth(),dia));
       campo.DiaCobro=dia;
     }
@@ -3000,25 +3030,41 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
     if(campo.Plan&&!window.confirm('¿Cambiar el plan de '+a.Asesorado+' a '+edit.plan+'? El historial se conserva.'))return;
     if(!cobrosReady||syncError){setMsg('No se pudo verificar la conexión con Sheets. Actualizá e intentá otra vez.');return;}
     setFichaPendiente({id,campo,aplicaMonto:edit.desde==='actual'});
-    setSaving(true);setMsg('Guardando cambios…');
+    setSaving(true);setMsg('');
     try{
-      await ftOfPost({action:'ftCobrosEditarFicha',asesoradoId:id,asesorado:a.Asesorado,campos:campo,periodoActual:ftCobrosPeriodo(hoy),aplicaMesActual:edit.desde==='actual'});
-      const check=await readBackend(),confirmado=check.ma.find(r=>idDe(r)===id);
-      const ok=confirmado&&Object.keys(campo).every(k=>{
-        if(k==='PrecioCuota')return montoVal(confirmado[k])===montoVal(campo[k]);
-        if(k==='FechaCobro'){
-          const got=ftCobrosFecha(confirmado[k]),expected=ftCobrosFecha(campo[k]);
-          return !!got&&!!expected&&got.getFullYear()===expected.getFullYear()&&got.getMonth()===expected.getMonth()&&got.getDate()===expected.getDate();
-        }
-        return String(confirmado[k]??'').trim()===String(campo[k]).trim();
+      const periodoActual=ftCobrosPeriodo(hoy);
+      let errorGuardado;
+      try{
+        await ftOfPost({action:'ftCobrosEditarFicha',asesoradoId:id,asesorado:a.Asesorado,
+          campos:campo,periodoActual,aplicaMesActual:edit.desde==='actual'},AbortSignal.timeout(20000));
+      }catch(e){errorGuardado=e;}
+      const coincide=(confirmado)=>confirmado&&Object.entries(campo).every(([k,valor])=>{
+        if(k==='PrecioCuota')return montoVal(confirmado[k])===montoVal(valor);
+        if(k==='DiaCobro')return ftCobrosDia(confirmado[k])===valor;
+        if(k==='FechaCobro')return ftCobrosFecha(confirmado[k])?.getTime()===ftCobrosFecha(valor)?.getTime();
+        return String(confirmado[k]??'').trim()===String(valor).trim();
       });
-      if(!ok)throw new Error('La modificación no pudo confirmarse en Sheets. Verificá el registro antes de volver a guardar.');
-      if(campo.Estado){
-        const cuota=ftCobrosIndice(check.cuotas).get(norm(id)+'|'+ftCobrosPeriodo(hoy));
-        if(!cuota||norm(cuota.Estado)!==norm(campo.Estado))throw new Error('El estado de la cuota del mes actual todavía no se confirmó en Sheets.');
+      let confirmado=null;
+      for(let intento=0;intento<2&&!confirmado;intento++){
+        if(intento)await new Promise(resolve=>setTimeout(resolve,650));
+        let check;
+        try{check=await readBackend();}catch(e){continue;}
+        const persona=check.ma.find(r=>idDe(r)===id);
+        if(!coincide(persona))continue;
+        if(campo.Estado&&norm(ftCobrosIndice(check.cuotas).get(norm(id)+'|'+periodoActual)?.Estado)!==norm(campo.Estado))continue;
+        confirmado=persona;
       }
-      setMsg('✓ Todos los cambios confirmados en Sheets');
-    }catch(e){setMsg(String(e.message||e));}finally{setFichaPendiente(null);setSaving(false);}
+      if(!confirmado)throw errorGuardado||new Error('Sheets todavía no confirmó los cambios. Podés revisar la ficha y reintentar.');
+      setMasterLive(rows=>rows.map(persona=>idDe(persona)===id?{...persona,...campo}:persona));
+      setFicha(actual=>actual===id?null:actual);
+      ftCoachAvisar(campo.DiaCobro
+        ?a.Asesorado+' · Renovación guardada para el día '+campo.DiaCobro+'.'
+        :a.Asesorado+' · Cambios guardados.');
+    }catch(e){
+      const error=String(e.message||e);
+      setMsg(error);
+      ftCoachAvisar('No se pudo confirmar la ficha de '+a.Asesorado+'.',true);
+    }finally{setFichaPendiente(null);setSaving(false);}
   }
   function registrarPago(a,f,desmarcar){
     const id=idDe(a);
@@ -3084,13 +3130,13 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
       filtro('inactivos','No activos ('+inactivos.length+')',verInactivos,()=>{setVerInactivos(true);setFicha(null);setMsg('');})),
     !verInactivos&&h('div',{style:{display:'flex',gap:'5px',overflowX:'auto',paddingBottom:'7px',marginBottom:'7px'}},
       tabs.map(([key,label])=>filtro(key,label+' ('+filas.filter(f=>coincide(f,key)).length+')',subTab===key,()=>setSubTab(key)))),
-    msg&&h('p',{role:'status',style:{fontSize:12,marginBottom:8}},msg),
+    msg&&!vis.some(f=>idDe(f.a)===ficha)&&h('p',{role:'status',style:{fontSize:12,marginBottom:8}},msg),
     vis.length===0&&h('div',{style:{padding:'24px',textAlign:'center',color:'#888'}},'Sin asesorados en este filtro'),
     vis.map(f=>{const a=f.a,d=f.d,ci=colores[d.estado]||colores.pendiente,open=ficha===idDe(a);return h('div',{key:idDe(a),style:{background:'#fff',borderRadius:'12px',border:'1px solid #E5E7EB',padding:'12px',marginBottom:'8px'}},
       h('div',{style:{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:'8px'}},
-        h('div',null,h('div',{style:{fontWeight:'900',fontSize:'14px',color:'#111'}},a.Asesorado),h('div',{style:{fontSize:'11px',color:'#666',marginTop:'4px'}},(a.Plan||'—')+' · '+moneda(d.precio)+' · día '+(d.venc?d.venc.getDate():'—'))),
+        h('div',null,h('div',{style:{fontWeight:'900',fontSize:'14px',color:'#111'}},a.Asesorado),h('div',{style:{fontSize:'11px',color:'#666',marginTop:'4px'}},(a.Plan||'—')+' · '+moneda(d.precio)+' · Renovación: día '+(ftCobrosDiaRenovacion(a)||'—'))),
         h('span',{style:{background:ci[0],color:ci[1],fontSize:'10px',fontWeight:'900',borderRadius:'20px',padding:'5px 8px',flexShrink:0}},ci[2])),
-      d.n>0&&h('div',{style:{fontSize:'11px',color:'#555',marginTop:'9px'}},'Cuota '+d.n+(d.venc?' · vence '+fmt(d.venc):'')+(d.registro&&norm(d.registro.Cerrado)==='si'?' · al cierre: '+(norm(d.registro.PagoAlCierre)==='si'?'pagado':norm(d.registro.PagoAlCierre)==='no'?'pendiente':String(d.registro.PagoAlCierre||'sin dato')):'')),
+      d.n>0&&h('div',{style:{fontSize:'11px',color:'#555',marginTop:'9px'}},'Cuota '+d.n+(d.venc?(d.pagado?' · vencimiento de esa cuota: ':' · vence ')+fmt(d.venc):'')+(d.registro&&norm(d.registro.Cerrado)==='si'?' · al cierre: '+(norm(d.registro.PagoAlCierre)==='si'?'pagado':norm(d.registro.PagoAlCierre)==='no'?'pendiente':String(d.registro.PagoAlCierre||'sin dato')):'')),
 
       subTab==='pagado'&&f.d.pagado&&[findPago(idDe(a),d.n)].filter(Boolean).map(p=>h('div',{key:p.MesNumero,style:{fontSize:11}},'Pago '+fmt(ftCobrosFecha(p.FechaPago))+' · cuota '+p.MesNumero+' · '+moneda(montoVal(p.Monto)))),
       f.deuda&&h('div',{style:{marginTop:'7px',background:'#FEF2F2',border:'1px solid #FECACA',borderRadius:'8px',padding:'8px',fontSize:'11px',color:'#991B1B',fontWeight:'800'}},'Adeuda '+f.deuda.periodo+' · '+moneda(f.deuda.monto)+(f.deuda.reconstruido?' · histórico reconstruido':'')),
@@ -3116,7 +3162,8 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
           h('span',{style:{fontWeight:'700'}},'Aplicar el monto desde:'),
           h('select',{value:edit.desde,onChange:e=>setEdit(s=>({...s,desde:e.target.value})),style:{...inp,flex:1,fontSize:'11px'}},h('option',{value:'siguiente'},'Mes próximo (recomendado)'),h('option',{value:'actual'},'Mes actual si está abierto'))
         ),
-        h('button',{type:'button',disabled:saving||!cobrosReady||!!syncError||cambiosPendientes.some(c=>norm(c.payload.asesoradoId)===norm(idDe(a))),onClick:()=>saveFicha(a),style:{width:'100%',border:0,borderRadius:'9px',padding:'12px',background:saving?'#9CA3AF':'#111',color:'#fff',fontWeight:'900',fontSize:'13px',marginBottom:'10px'}},saving?'Guardando…':'Guardar cambios'),
+        h('button',{type:'button',disabled:saving||!cobrosReady||!!syncError||cambiosPendientes.some(c=>norm(c.payload.asesoradoId)===norm(idDe(a))),onClick:()=>saveFicha(a),style:{width:'100%',border:0,borderRadius:'9px',padding:'12px',background:saving?'#9CA3AF':'#111',color:'#fff',fontWeight:'900',fontSize:'13px',marginBottom:'10px'}},fichaPendiente?.id===idDe(a)?'Guardando y confirmando…':'Guardar cambios'),
+        msg&&h('p',{role:'status',style:{fontSize:12,margin:'0 0 10px'}},msg),
         h('div',{style:{fontSize:'11px',color:'#555',lineHeight:'1.5'}},f.deuda?'Deuda anterior: '+f.deuda.periodo+' · '+moneda(f.deuda.monto):verInactivos?'La reactivación se guarda en el mes calendario actual.':'No registra deuda del mes anterior.'),
         h('div',{style:{fontSize:'10px',color:'#64748B',marginTop:'8px'}},'El día de renovación se aplica desde la cuota abierta pendiente. No paga excluye cuotas futuras de morosidad, sin borrar ni saldar deudas anteriores. Pausar no borra registros históricos.')
       )
@@ -3644,7 +3691,8 @@ function FTV9AnalisisSemanal({data,rutinas,devoluciones,videos,onRefresh}){
      const rows=await ftV9SaveVerified(payload,'devoluciones',r=>String(r.SemanID||'')===x.sem&&
        (String(r.AsesoradoID||'')===x.id||ftNorm(r.Asesorado)===ftNorm(x.name))&&
        String(r.MensajeAsesorado||'')===publicMsg);
-     setDevRows(rows);setMessage('✓ Decisión y devolución confirmadas en Sheets.');if(onRefresh)onRefresh();
+     setDevRows(rows);setMessage('✓ Decisión y devolución confirmadas en Sheets.');
+     ftCoachAvisar('Decisión y devolución guardadas.');if(onRefresh)onRefresh();
    }catch(e){setMessage(String(e.message||e));}finally{setBusy('');}
  }
  const colors={sin_reporte:'#B45309',incompleto:'#B45309',bajo:'#9A3412',faltan_datos:'#9A3412',analizar_tendencia:'#047857',resuelto:'#047857'};
@@ -3729,7 +3777,7 @@ function SemanalV2({data,rutinas,devoluciones,nutriResumen,videos,seguimiento,on
         }
       }
       if(!confirmed)alert('No se pudo confirmar la devolución en Sheets. Revisá la conexión antes de marcarla como resuelta.');
-      else if(onRefresh)onRefresh();
+      else {ftCoachAvisar('Devolución guardada.');if(onRefresh)onRefresh();}
     }catch(e){alert('No se pudo confirmar la devolución en Sheets: '+String(e.message||e));}
     finally{setSaving(null);}
   }
@@ -3855,8 +3903,8 @@ function ftOfGet(action,params={}){
  const query=new URLSearchParams({action,...params,_t:String(Date.now())});
  return fetch(SCRIPT_URL+'?'+query,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('No se pudo leer Ejercicios');return r.json();});
 }
-function ftOfPost(payload){
- return fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify(payload)}).then(r=>r.json()).then(result=>{
+function ftOfPost(payload,signal){
+ return fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify(payload),signal}).then(r=>r.json()).then(result=>{
    if(!result?.ok)throw Error(result?.error||'Sheets no confirmó el guardado');return result;
  });
 }
@@ -3965,7 +4013,7 @@ function FtOfficialDiet({name,asesoradoId,rutina,onRefresh}){
        target:f.target,minP:f.minP,minG:f.minG,maintenance:f.maintenance,tuning:f.tuning,recipes:checked.recipes});
      const fresh=await load();
      if(fresh.row.VersionPauta!==version)throw Error('No se pudo comprobar la versión publicada.');
-     setEditing(false);setStatus('Pauta publicada y verificada');if(onRefresh)onRefresh();
+     setEditing(false);setStatus('Pauta publicada y verificada');ftCoachAvisar('Pauta nutricional publicada.');if(onRefresh)onRefresh();
    }catch(e){setStatus(e.message);}finally{setBusy(false);}
  }
  const field=(label,value,change)=>h('label',{key:label,style:{display:'block',fontSize:11}},label,h('input',{style:FT_OF_FIELD,type:'number',step:'any',value,onChange:e=>change(e.target.value)}));
@@ -4079,7 +4127,7 @@ function FtOfRegisterVideo({maestra,rutinas,ejercicios,onSaved}){
    try{
      const videoId='ftvid_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,11);
      await ftOfPost({action:'ftOfExternalVideo',videoId,asesoradoId:form.id,sem:'sem_'+form.sem,session:form.session,exercise,exerciseId:form.exerciseId,url:form.url});
-     setStatus('Video registrado');onSaved();
+     setStatus('Video registrado');ftCoachAvisar('Video registrado.');onSaved();
    }catch(e){setStatus(e.message);}finally{setBusy(false);}
  }
  return h('details',{style:card},h('summary',null,'Registrar video recibido'),
@@ -4236,7 +4284,10 @@ function App(){
     enviar:operaciones=>fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',
       headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'ftCobrosPagosLote',operaciones}),
       signal:AbortSignal.timeout(35000)}),
-    leer:()=>ftCobrosLeer('pagos'),actualizar:setPagos,mostrar:setCambiosPago
+    leer:()=>ftCobrosLeer('pagos'),actualizar:setPagos,mostrar:setCambiosPago,
+    confirmar:lote=>ftCoachAvisar(lote.length===1
+      ?lote[0].nombre+(lote[0].pago?' · Pago guardado.':' · Pago desmarcado.')
+      :lote.length+' cambios de pago confirmados.')
   }));
   useEffect(()=>{
     if(!cambiosPago.some(c=>!c.error))return;
@@ -4421,7 +4472,30 @@ function App(){
   );
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(h(App,null));
+function ftCoachAvisar(texto,error=false){
+  window.dispatchEvent(new CustomEvent('ft-coach-aviso',{detail:{texto,error}}));
+}
+function FtCoachAvisos(){
+  const [aviso,setAviso]=useState(null);
+  useEffect(()=>{
+    let timeout;
+    function mostrar(e){
+      clearTimeout(timeout);
+      setAviso(e.detail);
+      timeout=setTimeout(()=>setAviso(null),e.detail.error?8500:5000);
+    }
+    window.addEventListener('ft-coach-aviso',mostrar);
+    return()=>{clearTimeout(timeout);window.removeEventListener('ft-coach-aviso',mostrar);};
+  },[]);
+  return h('div',{role:'status','aria-live':'polite','aria-atomic':true,
+    style:{position:'fixed',top:'max(12px, env(safe-area-inset-top))',left:'50%',transform:'translateX(-50%)',
+      width:'min(440px, calc(100% - 24px))',zIndex:300,pointerEvents:'none'}},
+    aviso&&h('div',{style:{borderRadius:10,padding:'10px 14px',fontSize:13,fontWeight:700,
+      background:aviso.error?'#FEF2F2':'#F0FDF4',color:aviso.error?'#991B1B':'#14532D',
+      border:'1px solid '+(aviso.error?'#FECACA':'#86EFAC'),boxShadow:'0 4px 16px #0002'}},
+      (aviso.error?'':'✓ ')+aviso.texto));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment,null,h(App,null),h(FtCoachAvisos,null)));
 </script>
 </body>
 </html>
