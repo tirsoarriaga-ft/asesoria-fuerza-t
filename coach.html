@@ -2829,39 +2829,40 @@ function ftCobrosPagosVisibles(rows,cambios){
     .concat([...porCuota.values()].filter(c=>c.pago).map(c=>c.pago));
 }
 function ftCrearColaPagos({enviar,leer,actualizar,mostrar,confirmar}){
-  const trabajos=new Map(),porProcesar=[];
+  const trabajos=new Map(),porProcesar=new Map();
   let trabajando=false,revision=0;
   const pendientes=()=>[...trabajos.values()].some(c=>!c.error);
   const notificar=()=>mostrar([...trabajos.values()]);
+  const coincide=(c,rows)=>rows.some(p=>ftCobrosPagoClave(p.AsesoradoID,p.MesNumero)===c.key)===!!c.pago;
   async function procesar(){
     if(trabajando)return;
     trabajando=true;
     try{
-      while(porProcesar.length){
-        // Dar lugar a los clics siguientes y enviar el lote en el orden recibido.
-        await new Promise(resolve=>setTimeout(resolve,250));
-        const lote=porProcesar.splice(0,8);
-        try{await enviar(lote.map(c=>c.payload));}catch(e){/* La escritura se comprueba mediante lectura. */}
+      while(porProcesar.size){
+        await new Promise(resolve=>setTimeout(resolve,150));
+        const lote=[...porProcesar.values()].slice(0,8);
+        lote.forEach(c=>porProcesar.delete(c.key));
+        const aceptados=new Set(),inciertos=new Map();
+        for(const c of lote){
+          if(trabajos.get(c.key)!==c)continue;
+          try{await enviar(c.payload);aceptados.add(c);}
+          catch(e){inciertos.set(c,String(e.message||e));}
+        }
         let rows=null;
-        const coincide=(c,lista)=>{
-          const encontrados=lista.filter(p=>ftCobrosPagoClave(p.AsesoradoID,p.MesNumero)===c.key);
-          if(!c.pago)return encontrados.length===0;
-          const fecha=ftCobrosFecha(c.pago.FechaPago);
-          return encontrados.some(p=>ftCobrosMonto(p.Monto)===ftCobrosMonto(c.pago.Monto)&&
-            ftCobrosFecha(p.FechaPago)?.getTime()===fecha?.getTime());
-        };
-        for(let intento=0;intento<2;intento++){
-          if(intento)await new Promise(resolve=>setTimeout(resolve,650));
+        for(let i=0;inciertos.size&&i<2;i++){
+          if(i)await new Promise(resolve=>setTimeout(resolve,650));
           try{
             rows=await leer();
-            if(lote.every(c=>coincide(c,rows)))break;
-          }catch(e){/* Conservar la última lectura válida. */}
+            for(const c of inciertos.keys())if(coincide(c,rows)){aceptados.add(c);inciertos.delete(c);}
+          }catch(e){/* El aviso conserva el estado pendiente de verificación. */}
         }
-        if(rows)actualizar(rows);
+        const aplicar=[...aceptados].filter(c=>!rows||!coincide(c,rows));
+        if(rows||aplicar.length)actualizar(anterior=>ftCobrosPagosVisibles(rows||anterior,aplicar));
         const confirmados=[];
         for(const c of lote){
-          if(rows&&coincide(c,rows)){trabajos.delete(c.key);confirmados.push(c);}
-          else trabajos.set(c.key,{...c,error:true});
+          if(trabajos.get(c.key)!==c)continue;
+          if(aceptados.has(c)){trabajos.delete(c.key);confirmados.push(c);}
+          else trabajos.set(c.key,{...c,error:inciertos.get(c)||'Sheets todavía no confirmó el cambio.'});
         }
         revision++;
         notificar();
@@ -2870,10 +2871,9 @@ function ftCrearColaPagos({enviar,leer,actualizar,mostrar,confirmar}){
     }finally{trabajando=false;}
   }
   function encolar(cambio){
-    if(trabajos.get(cambio.key)?.error===false)return;
     const item={...cambio,error:false};
     trabajos.set(item.key,item);
-    porProcesar.push(item);
+    porProcesar.set(item.key,item);
     revision++;
     notificar();
     void procesar();
@@ -2885,7 +2885,7 @@ function ftCrearColaPagos({enviar,leer,actualizar,mostrar,confirmar}){
 
 // ── PESTAÑA COBROS: facturación integrada (vencimientos desde FechaInicio + registro de pagos) ──
 // COBROS V2: mes calendario + deuda previa + acciones rápidas, sin reescribir meses cerrados.
-function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
+function CobrosPanel({maestra,pagos,colaPagos,cambiosPago,onFichaConfirmada}){
   const [mesOffset,setMesOffset]=useState(0);
   const [subTab,setSubTab]=useState('todos');
   const [verInactivos,setVerInactivos]=useState(false);
@@ -2896,10 +2896,10 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
   const [msg,setMsg]=useState('');
   const [snapshotRows,setSnapshotRows]=useState([]);
   const [cobrosReady,setCobrosReady]=useState(false);
-  const [syncDone,setSyncDone]=useState(false);
   const [syncError,setSyncError]=useState('');
   const pagosLive=useMemo(()=>ftCobrosPagosVisibles(pagos,cambiosPago),[pagos,cambiosPago]);
   const [fichaPendiente,setFichaPendiente]=useState(null);
+  const [fichaError,setFichaError]=useState(null);
   const [actualizando,setActualizando]=useState(false);
   const [masterLive,setMasterLive]=useState(maestra||[]);
   const hoy=ftCobrosFecha(ftCoachToday());
@@ -2963,13 +2963,9 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
   // en otro mes se cierran las fotos vencidas. No se sobreescriben snapshots cerrados.
   useEffect(()=>{
     if(!cobrosReady||mesOffset!==0)return;
-    setSyncDone(false);
-    post({action:'ftCobrosSincronizar',periodo}).then(()=>readBackend()).then(()=>setSyncDone(true)).catch(e=>setSyncError(String(e.message||e)));
+    ftOfPost({action:'ftCobrosSincronizar',periodo},AbortSignal.timeout(25000))
+      .then(()=>readBackend()).catch(e=>setMsg('No se pudo sincronizar el padrón mensual. '+String(e.message||e)));
   },[cobrosReady,periodo]);
-  function post(payload){
-    // Los POST a Apps Script son no-cors; por eso siempre corroboramos con GET posteriormente.
-    return fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
-  }
   function serialMes(fecha){const d=ftCobrosFecha(fecha);return d?d.getFullYear()*12+d.getMonth():null;}
   function mesNum(a,v){const d=ftCobrosFecha(a.FechaInicio||a.FechaCobro);if(!d)return 0;return(v.getFullYear()*12+v.getMonth())-(d.getFullYear()*12+d.getMonth())+1;}
   function detalleMes(a,v){
@@ -3002,7 +2998,19 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
     // Fecha de inicio, fecha de cobro y el MesNumero identifican una cuota; no usar fecha de pago para calcular el ciclo.
     return {periodo:ftCobrosPeriodo(mesPrev),mes:prev.n,monto:prev.precio,reconstruido:norm(prev.registro.Origen)==='reconstruido'};
   }
-  function fichaAbrir(a,reactivar=false){setFicha(idDe(a));setEdit({condicion:norm(a.CondicionCobro)==='no paga'?'No paga':'Paga',monto:String(a.PrecioCuota||''),fecha:String(ftCobrosDiaRenovacion(a)||''),estado:reactivar?'Activo':norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo',plan:norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online',desde:'actual'});setMsg('');}
+  const planDe=a=>{
+    const plan=norm(a.Plan).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    return ['basico','presencial','online'].includes(plan)?plan:'online';
+  };
+  function fichaAbrir(a){
+    setFicha(idDe(a));
+    setEdit({condicion:norm(a.CondicionCobro)==='no paga'?'No paga':'Paga',
+      monto:String(a.PrecioCuota||''),fecha:String(ftCobrosDiaRenovacion(a)||''),
+      estado:norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo',
+      plan:planDe(a),desde:'actual'});
+    setMsg('');
+  }
+  function cerrarFicha(){setFicha(null);setEdit({});setMsg('');}
   async function saveFicha(a){
     const id=idDe(a),campo={};
     if(saving||cambiosPago.some(c=>!c.error&&norm(c.payload.asesoradoId)===norm(id)))return;
@@ -3014,7 +3022,7 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
     }
     if(!dia&&(!noPaga||String(edit.fecha).trim())){setMsg('Elegí un día de renovación entre 1 y 31.');return;}
     const originalDia=ftCobrosDiaRenovacion(a);
-    const originalPlan=norm(a.Plan)==='basico'?'basico':norm(a.Plan)==='presencial'?'presencial':'online';
+    const originalPlan=planDe(a);
     const originalEstado=norm(a.Estado)==='pausado'?'Pausado':norm(a.Estado)==='baja'?'Baja':'Activo';
     if(precio!==montoVal(a.PrecioCuota)&&precio>0)campo.PrecioCuota=precio;
     if(edit.condicion!==(norm(a.CondicionCobro)==='no paga'?'No paga':'Paga'))campo.CondicionCobro=edit.condicion;
@@ -3024,19 +3032,19 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
     }
     if(edit.estado!==originalEstado)campo.Estado=edit.estado;
     if(edit.plan!==originalPlan)campo.Plan=edit.plan;
-    if(!Object.keys(campo).length){setMsg('No hay cambios para guardar.');return;}
-    if(campo.Estado&&!syncDone){setMsg('Esperá a que se confirme el padrón del mes antes de cambiar el estado.');return;}
-    if(campo.Estado==='Baja'&&!window.confirm('¿Dar de BAJA a '+a.Asesorado+'? El historial de pagos y reportes se conserva.'))return;
-    if(campo.Plan&&!window.confirm('¿Cambiar el plan de '+a.Asesorado+' a '+edit.plan+'? El historial se conserva.'))return;
+    if(!Object.keys(campo).length){cerrarFicha();return;}
     if(!cobrosReady||syncError){setMsg('No se pudo verificar la conexión con Sheets. Actualizá e intentá otra vez.');return;}
-    setFichaPendiente({id,campo,aplicaMonto:edit.desde==='actual'});
-    setSaving(true);setMsg('');
+    const borrador={...edit};
+    setFichaPendiente({id,campo,aplicaMonto:borrador.desde==='actual'});
+    setFichaError(null);
+    setSaving(true);
+    cerrarFicha();
     try{
       const periodoActual=ftCobrosPeriodo(hoy);
       let errorGuardado;
       try{
         await ftOfPost({action:'ftCobrosEditarFicha',asesoradoId:id,asesorado:a.Asesorado,
-          campos:campo,periodoActual,aplicaMesActual:edit.desde==='actual'},AbortSignal.timeout(20000));
+          campos:campo,periodoActual,aplicaMesActual:borrador.desde==='actual'},AbortSignal.timeout(25000));
       }catch(e){errorGuardado=e;}
       const coincide=(confirmado)=>confirmado&&Object.entries(campo).every(([k,valor])=>{
         if(k==='PrecioCuota')return montoVal(confirmado[k])===montoVal(valor);
@@ -3055,21 +3063,20 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
         confirmado=persona;
       }
       if(!confirmado)throw errorGuardado||new Error('Sheets todavía no confirmó los cambios. Podés revisar la ficha y reintentar.');
-      setMasterLive(rows=>rows.map(persona=>idDe(persona)===id?{...persona,...campo}:persona));
-      setFicha(actual=>actual===id?null:actual);
+      setMasterLive(rows=>rows.map(persona=>idDe(persona)===id?confirmado:persona));
+      onFichaConfirmada?.(confirmado);
       ftCoachAvisar(campo.DiaCobro
         ?a.Asesorado+' · Renovación guardada para el día '+campo.DiaCobro+'.'
         :a.Asesorado+' · Cambios guardados.');
     }catch(e){
       const error=String(e.message||e);
-      setMsg(error);
+      setFichaError({id,nombre:a.Asesorado,borrador,error});
       ftCoachAvisar('No se pudo confirmar la ficha de '+a.Asesorado+'.',true);
     }finally{setFichaPendiente(null);setSaving(false);}
   }
   function registrarPago(a,f,desmarcar){
     const id=idDe(a);
     if(!f.n||!id||!cobrosReady||syncError||fichaPendiente?.id===id)return;
-    if(desmarcar&&!window.confirm('¿Quitar el pago del mes '+f.n+' de '+a.Asesorado+'?'))return;
     const fechaPago=ftCobrosISO(hoy);
     const payload=desmarcar?{action:'eliminarPago',asesoradoId:id,mesNumero:f.n}:
       {action:'registrarPago',asesoradoId:id,asesorado:a.Asesorado,mesNumero:f.n,fechaPago,monto:f.precio};
@@ -3114,10 +3121,20 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
       btn('‹',()=>setMesOffset(n=>n-1),'#292929'),h('div',{style:{fontWeight:'900',fontSize:'14px',textTransform:'capitalize'}},vista.toLocaleDateString('es-AR',{month:'long',year:'numeric'})),btn('›',()=>setMesOffset(n=>n+1),'#292929')),
     h('div',{style:{marginBottom:8}},
       btn(actualizando?'Consultando Sheets…':'Actualizar desde Sheets',actualizarDesdeSheets,'#F3F4F6','#333',actualizando)),
+    fichaPendiente&&h('div',{role:'status',style:{fontSize:12,marginBottom:8}},'Guardando ficha…'),
+    fichaError&&h('div',{role:'alert',style:{background:'#FEF2F2',color:'#991B1B',padding:8,marginBottom:6}},
+      fichaError.nombre+' · '+fichaError.error+' ',
+      btn('Revisar edición',()=>{
+        const persona=masterLive.find(a=>idDe(a)===fichaError.id);
+        if(!persona)return;
+        setBusqueda(persona.Asesorado);setSubTab('todos');
+        setVerInactivos(['baja','pausado'].includes(norm(persona.Estado)));
+        setFicha(fichaError.id);setEdit(fichaError.borrador);setMsg('');setFichaError(null);
+      },'#991B1B','#fff')),
     cambiosPendientes.length>0&&h('div',{role:'status',style:{fontSize:12,marginBottom:8}},
       cambiosPendientes.length===1?'1 cambio de pago pendiente de confirmar':cambiosPendientes.length+' cambios de pago pendientes de confirmar'),
     erroresPago.map(c=>h('div',{key:c.key,role:'alert',style:{background:'#FEF2F2',color:'#991B1B',padding:8,marginBottom:6}},
-      c.nombre+' · cuota '+c.payload.mesNumero+': cambio sin confirmar. ',
+      c.nombre+' · cuota '+c.payload.mesNumero+': '+c.error+' ',
       btn('Reintentar',()=>colaPagos.encolar(c),'#991B1B','#fff',!cobrosReady||!!syncError||fichaPendiente?.id===c.payload.asesoradoId),
       btn('Quitar aviso',()=>colaPagos.descartar(c.key),'#F3F4F6','#333')
     )),
@@ -3141,11 +3158,15 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
       subTab==='pagado'&&f.d.pagado&&[findPago(idDe(a),d.n)].filter(Boolean).map(p=>h('div',{key:p.MesNumero,style:{fontSize:11}},'Pago '+fmt(ftCobrosFecha(p.FechaPago))+' · cuota '+p.MesNumero+' · '+moneda(montoVal(p.Monto)))),
       f.deuda&&h('div',{style:{marginTop:'7px',background:'#FEF2F2',border:'1px solid #FECACA',borderRadius:'8px',padding:'8px',fontSize:'11px',color:'#991B1B',fontWeight:'800'}},'Adeuda '+f.deuda.periodo+' · '+moneda(f.deuda.monto)+(f.deuda.reconstruido?' · histórico reconstruido':'')),
       h('div',{style:{display:'flex',gap:'6px',marginTop:'10px',flexWrap:'wrap'}},
-        d.n>0&&!d.pausa&&!d.baja&&!d.noPaga&&btn(guardandoPago(a,d.n)?'Guardando pago…':d.pagado?'✓ Pagó · desmarcar':'✓ Pagó',
-          ()=>registrarPago(a,d,d.pagado),d.pagado?'#EAF7F2':'#111',d.pagado?'#15803D':'#fff',
-          !cobrosReady||!!syncError||guardandoPago(a,d.n)||fichaPendiente?.id===idDe(a)),
-        btn(open?'Cerrar':verInactivos&&['baja','pausado'].includes(norm(a.Estado))?'Reactivar':'Editar',
-          ()=>open?setFicha(null):fichaAbrir(a,verInactivos),'#F3F4F6','#333'),
+        d.n>0&&!d.pausa&&!d.baja&&!d.noPaga&&h('button',{type:'button','aria-pressed':d.pagado,
+          disabled:!cobrosReady||!!syncError||fichaPendiente?.id===idDe(a),
+          onClick:()=>registrarPago(a,d,d.pagado),
+          style:{border:'none',borderRadius:8,padding:'9px 12px',fontWeight:800,
+            background:d.pagado?'#EAF7F2':'#111',color:d.pagado?'#15803D':'#fff'}},
+          d.pagado?'✓ Pagó · desmarcar':'Pagó'),
+        guardandoPago(a,d.n)&&h('span',{style:{fontSize:11,alignSelf:'center'}},'Guardando…'),
+        btn(open?'Cerrar sin guardar':'Editar',
+          ()=>open?cerrarFicha():fichaAbrir(a),'#F3F4F6','#333',fichaPendiente?.id===idDe(a)),
         f.deuda&&btn('Pagó deuda',()=>registrarPago(a,{n:f.deuda.mes,precio:f.deuda.monto},false),'#FEE2E2','#991B1B',
           !cobrosReady||!!syncError||guardandoPago(a,f.deuda.mes)||fichaPendiente?.id===idDe(a))
       ),
@@ -3159,7 +3180,7 @@ function CobrosPanel({maestra,pagos,colaPagos,cambiosPago}){
           h('label',{style:{fontSize:'11px',fontWeight:'700'}},'Plan vigente',h('select',{value:edit.plan,onChange:e=>setEdit(s=>({...s,plan:e.target.value})),style:{...inp,width:'100%',boxSizing:'border-box'}},[['online','Personalizada online'],['presencial','Personalizada presencial'],['basico','Plan básico']].map(x=>h('option',{key:x[0],value:x[0]},x[1]))))
         ),
         h('div',{style:{display:'flex',gap:'8px',alignItems:'center',marginBottom:'12px',fontSize:'11px',color:'#475569'}},
-          h('span',{style:{fontWeight:'700'}},'Aplicar el monto desde:'),
+          h('span',{style:{fontWeight:'700'}},'Aplicar ajustes de monto desde:'),
           h('select',{value:edit.desde,onChange:e=>setEdit(s=>({...s,desde:e.target.value})),style:{...inp,flex:1,fontSize:'11px'}},h('option',{value:'siguiente'},'Mes próximo (recomendado)'),h('option',{value:'actual'},'Mes actual si está abierto'))
         ),
         h('button',{type:'button',disabled:saving||!cobrosReady||!!syncError||cambiosPendientes.some(c=>norm(c.payload.asesoradoId)===norm(idDe(a))),onClick:()=>saveFicha(a),style:{width:'100%',border:0,borderRadius:'9px',padding:'12px',background:saving?'#9CA3AF':'#111',color:'#fff',fontWeight:'900',fontSize:'13px',marginBottom:'10px'}},fichaPendiente?.id===idDe(a)?'Guardando y confirmando…':'Guardar cambios'),
@@ -4281,9 +4302,7 @@ function App(){
   const [pagos,setPagos]=useState([]); // hoja Pagos (facturación)
   const [cambiosPago,setCambiosPago]=useState([]);
   const [colaPagos]=useState(()=>ftCrearColaPagos({
-    enviar:operaciones=>fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',
-      headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'ftCobrosPagosLote',operaciones}),
-      signal:AbortSignal.timeout(35000)}),
+    enviar:operacion=>ftOfPost(operacion,AbortSignal.timeout(30000)),
     leer:()=>ftCobrosLeer('pagos'),actualizar:setPagos,mostrar:setCambiosPago,
     confirmar:lote=>ftCoachAvisar(lote.length===1
       ?lote[0].nombre+(lote[0].pago?' · Pago guardado.':' · Pago desmarcado.')
@@ -4462,7 +4481,11 @@ function App(){
       appTab==='semv2'&&h(FtOfAnalysis,{data,rutinas,devoluciones,videos,onRefresh:loadData,onSelect:setSelected}),
       appTab==='mensualv2'&&h(FtOfMonthly,{maestra,data,rutinas,decisiones,videos,devoluciones}),
       appTab==='vids'&&h(VideosGlobal,{onSelect:setSelected,maestra,rutinas,ejercicios}),
-      appTab==='cobros'&&h(CobrosPanel,{maestra,pagos,colaPagos,cambiosPago})
+      appTab==='cobros'&&h(CobrosPanel,{maestra,pagos,colaPagos,cambiosPago,onFichaConfirmada:persona=>{
+        const id=String(persona.AsesoradoID);
+        setMaestra(rows=>rows.map(row=>String(row.AsesoradoID)===id?persona:row));
+        setRutinas(rows=>rows.map(row=>String(row.AsesoradoID)===id?{...row,Nivel:persona.Plan,Estado:persona.Estado}:row));
+      }})
     ),
     h('div',{className:'ft-main-nav',style:{position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:'480px',background:'#fff',borderTop:'1px solid rgba(0,0,0,0.08)',display:'flex',zIndex:20}},
       [{v:'lista',l:'Asesorados',ic:'👥'},{v:'semv2',l:'Análisis',ic:'✓'},{v:'mensualv2',l:'Mensual',ic:'📆'},{v:'vids',l:'Videos',ic:'🎬'},{v:'cobros',l:'Cobros',ic:'💰'}].map(t=>
