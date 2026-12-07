@@ -370,7 +370,9 @@ async function ftGuardarRutinaVerificada(payload){
    // La respuesta puede quedar inaccesible después de que Apps Script recibió el POST.
  }
  if(resultado?.ok===false)throw new Error(resultado.error||'Sheets rechazó la rutina.');
- // La confirmación del POST no reemplaza la lectura de la pauta activa.
+ // Apps Script confirma la escritura o comprueba que esa version ya esta activa.
+ if(resultado?.ok===true&&resultado.rutinaGuardada===true&&resultado.versionId===payload.versionId)return;
+ // Si la confirmacion directa no llega, verificar la pauta activa mediante lectura.
  for(let i=0;i<5;i++){
    if(i)await new Promise(resolve=>setTimeout(resolve,600));
    try{
