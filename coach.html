@@ -1278,8 +1278,12 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
   const labels=weeks.map(w=>String(w.SemanID||'').slice(5)||'');
   const pesos=weeks.map(w=>ftMedVal(w.Peso)).filter((v,i)=>weeks[i].Peso&&!isNaN(v)&&v>0);
   const historicoMed=ftMedUnified(medicionesHistoricas||[],ftCoachMeasureRows(weeks,rutina?.FechaInicio));
-  const pesosTodos=historicoMed.filter(x=>x.p!==null);
-  const cinturasTodos=historicoMed.filter(x=>x.c!==null);
+  const pesoInicial=ftMedVal(diagnostico?.PesoActual);
+  const cinturaInicial=ftMedVal(diagnostico?.CinturaInicial);
+  const medicionInicial={date:fechaCuestionario,p:pesoInicial,c:cinturaInicial};
+  const medicionesResumen=ftMedUnified([medicionInicial],historicoMed);
+  const pesosTodos=medicionesResumen.filter(x=>x.p!==null);
+  const cinturasTodos=medicionesResumen.filter(x=>x.c!==null);
   const pesoLabels=weeks.filter(w=>w.Peso&&!isNaN(ftMedVal(w.Peso))&&ftMedVal(w.Peso)>0).map(w=>String(w.SemanID||'').slice(5));
   const cinturas=weeks.map(w=>ftMedVal(w.Cintura)).filter((v,i)=>weeks[i].Cintura&&!isNaN(v)&&v>0);
   const cinLabels=weeks.filter(w=>w.Cintura&&!isNaN(ftMedVal(w.Cintura))&&ftMedVal(w.Cintura)>0).map(w=>String(w.SemanID||'').slice(5));
@@ -1693,7 +1697,9 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
             [
               ['Objetivo',[objetivoCuestionario,diagnostico.ObjetivoDetalle].filter(Boolean).join(' · ')],
               ['Traba actual',diagnostico.TrabaActual],
-              ['Expectativa',diagnostico.Expectativa]
+              ['Expectativa',diagnostico.Expectativa],
+              ...(pesoInicial===null?[]:[['Peso inicial',ftMedDisplay(pesoInicial,'kg')]]),
+              ...(cinturaInicial===null?[]:[['Cintura inicial',ftMedDisplay(cinturaInicial,'cm')]])
             ].map(([label,value])=>h('div',{key:label},
               h('dt',{style:{fontSize:12,fontWeight:800}},label),
               h('dd',{style:{fontSize:13,margin:'2px 0 0',whiteSpace:'pre-wrap'}},value||'Sin respuesta en el cuestionario'))),
