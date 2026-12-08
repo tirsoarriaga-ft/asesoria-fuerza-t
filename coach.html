@@ -1223,8 +1223,6 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
   const [selEx,setSelEx]=useState(0);
   const [showBuilder,setShowBuilder]=useState(false);
   const [showDiag,setShowDiag]=useState(false);
-  const [linkCopiado,setLinkCopiado]=useState(false);
-  const [msgCopiado,setMsgCopiado]=useState(false);
   const [confirmando,setConfirmando]=useState(false);
   const [borrando,setBorrando]=useState(false);
   const [confirmBorrar,setConfirmBorrar]=useState(false);
@@ -1237,9 +1235,7 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
   }
   const [bloqueEdit,setBloqueEdit]=useState('');
   const [nutriEdit,setNutriEdit]=useState('');
-  // Link de diagnóstico para este asesorado
   const aseIdDiag=(rutina&&rutina.AsesoradoID)||(diagnostico&&diagnostico.AsesoradoID)||'';
-  const linkDiag=linkCuestionarioInicial(aseIdDiag,name);
   const consultandoDiag=estadoDiagnosticos==='cargando';
   const errorDiag=estadoDiagnosticos==='error';
   const tieneDiag=!!(diagnostico&&String(diagnostico.EstadoDiag||'').trim());
@@ -1258,22 +1254,6 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
     :ftMedISO(fechaEnvio);
   const BLOQ_LABEL={base:'Base',rehabilitacion:'Rehabilitación',fuerza:'Fuerza',volumen:'Volumen',intensidad:'Intensidad',deporte:'Deporte'};
   const NUTRI_LABEL={deficitario:'Deficitario',adecuado:'Adecuado',deportivo:'Deportivo/Optimizado'};
-  function copiarLink(){
-    try{navigator.clipboard.writeText(linkDiag);}catch(e){}
-    setLinkCopiado(true);setTimeout(()=>setLinkCopiado(false),2000);
-  }
-  // Mensaje completo listo para WhatsApp (con nombre y link ya insertados). Tirso lo edita antes de mandar.
-  const primerNombre=String(name||'').trim().split(' ')[0]||'';
-  const mensajeDiag='¡Buenísimo '+primerNombre+', bienvenido/a a Fuerza T! 🙌 Ya te di el alta.\n\n'+
-    'Ahora que arrancamos, el primer paso es que te conozca un poco: cómo venís entrenando y cómo estás comiendo hoy. Con eso te armo la rutina y la alimentación por donde de verdad te conviene, y no a lo genérico.\n\n'+
-    'Te dejo tu link personal 👇\n'+linkDiag+'\n\n'+
-    'En el cuestionario te pregunto por tu objetivo, qué se te está haciendo difícil y qué esperás del seguimiento. Respondé tranqui, con ejemplos de tu situación actual.\n\n'+
-    'Guardá el enlace de tu app: https://asesoria-fuerza-t.vercel.app/\n\n'+
-    'Cuando completes el cuestionario, lo reviso y te aviso cuándo está lista tu pauta. Para entrar a la app usá este nombre: '+name+'. Cualquier duda me escribís por acá 💪';
-  function copiarMensaje(){
-    try{navigator.clipboard.writeText(mensajeDiag);}catch(e){}
-    setMsgCopiado(true);setTimeout(()=>setMsgCopiado(false),2000);
-  }
   async function confirmarDiag(bloqueFinal,nutriFinal){
     if(!aseIdDiag){alert('Este asesorado no tiene AsesoradoID en la hoja Asesorados.');return;}
     setConfirmando(true);
@@ -1707,17 +1687,7 @@ function ClientDetail({name,weeks,rutina,ejercicios,diagnostico,estadoDiagnostic
           h('span',{style:{color:'#ccc',fontSize:'14px'}},showDiag?'▲':'▼')
         ),
         showDiag&&(diagnosticoNoDisponible?avisoDiagnostico():h('div',{style:{padding:'0 14px 14px'}},
-          // Link para generar/copiar
-          !aseIdDiag
-            ?h('div',{style:{fontSize:'11px',color:'#B42318',padding:'8px 0'}},'Este asesorado no tiene AsesoradoID en la hoja Asesorados. Cargalo para poder generar el link.')
-            :h('div',{style:{marginBottom:tieneDiag?'14px':'0',borderTop:'1px solid rgba(0,0,0,0.05)',paddingTop:'10px'}},
-                h('div',{style:{fontSize:'11px',color:'#666',marginBottom:'6px'}},'Link de diagnóstico para mandarle:'),
-                h('div',{style:{fontSize:'10px',color:'#999',background:'#F7F7F7',borderRadius:'6px',padding:'8px',wordBreak:'break-all',marginBottom:'6px'}},linkDiag),
-                h('div',{style:{display:'flex',gap:'6px'}},
-                  h('button',{onClick:copiarMensaje,style:{flex:1,background:msgCopiado?G:'#111',color:'#fff',border:'none',borderRadius:'8px',padding:'8px 14px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},msgCopiado?'¡Mensaje copiado! ✓':'📋 Copiar mensaje completo'),
-                  h('button',{onClick:copiarLink,style:{background:linkCopiado?G:'#fff',color:linkCopiado?'#fff':'#666',border:'1px solid rgba(0,0,0,0.15)',borderRadius:'8px',padding:'8px 12px',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},linkCopiado?'✓':'Solo link')
-                )
-              ),
+          !tieneDiag&&h('p',{style:{fontSize:12,color:'#64748B',margin:'4px 0 0'}},'Todavía no se recibieron respuestas.'),
           tieneDiag&&h('dl',{style:{display:'grid',gap:'6px',marginTop:'12px'}},
             fechaCuestionario&&h('div',{style:{fontSize:11,color:'#64748B'}},'Recibido el '+ftMedDateLabel(fechaCuestionario,true)),
             [
