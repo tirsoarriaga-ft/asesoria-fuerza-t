@@ -1670,7 +1670,7 @@ function ClientDetail({name,weeks,rutina,fichaAsesorado,ejercicios,diagnostico,e
     );
   }
 
-  const DTABS=[{id:'med',l:'Resumen'},{id:'ent',l:'Entreno'},{id:'dieta',l:'Dieta'},{id:'fase',l:'Objetivo/Fase'},{id:'habitos',l:'Hábitos'},{id:'diag',l:'Diagnóstico'},{id:'hist',l:'Historial'}];
+  const DTABS=[{id:'med',l:'Resumen'},{id:'ent',l:'Entreno'},{id:'dieta',l:'Dieta'},{id:'crear-pauta',l:'Crear pauta'},{id:'fase',l:'Objetivo/Fase'},{id:'habitos',l:'Hábitos'},{id:'diag',l:'Diagnóstico'},{id:'hist',l:'Historial'}];
 
   return h('div',{style:{maxWidth:'480px',margin:'0 auto',background:'#F5F5F5',minHeight:'100vh'}},
     showBuilder&&h(RutinaBuilder,{name:name,rutina:rutina,ejercicios:ejercicios,onClose:function(){setShowBuilder(false);},onSaved:function(){setShowBuilder(false);if(onRefresh)onRefresh();}}),
@@ -1832,7 +1832,9 @@ function ClientDetail({name,weeks,rutina,fichaAsesorado,ejercicios,diagnostico,e
       tab==='ent'&&h(FtOfTraining,{rutina,weeks,ejercicios}),
       // TAB: SENSACIONES
       tab==='habitos'&&h(FTV9HabitosPanel,{name,asesoradoId:aseIdDiag,rutina}),
+      tab==='med'&&lat.WeekContext&&h('p',{style:{background:'#fff',padding:12,borderRadius:8,whiteSpace:'pre-wrap'}},h('strong',null,'Observación semanal · '),lat.WeekContext),
       tab==='dieta'&&h(FtOfficialDiet,{name,asesoradoId:aseIdDiag,rutina,onRefresh}),
+      tab==='crear-pauta'&&h(FtCrearPauta,{key:aseIdDiag,asesoradoId:aseIdDiag,diagnostico,ficha:fichaAsesorado,rutina,peso:pesosTodos.at(-1),cintura:cinturasTodos.at(-1)}),
       tab==='diag'&&(diagnosticoNoDisponible?avisoDiagnostico():h(DiagnosticoPanel,{rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas,faseActiva})),
       tab==='fase'&&(diagnosticoNoDisponible?avisoDiagnostico():h(FtPhasePanel,{name,rutina:{...rutina,CinturaInicial:diagnostico?.CinturaInicial},weeks,medicionesHistoricas,phaseRows,onRefresh})),
       tab==='hist'&&h(FtOfHistory,{rutina,weeks,measurements:medicionesHistoricas}),
@@ -3348,7 +3350,7 @@ const FT_AUDIT_PREFIX='FTAUDIT:';
 const FT_REPORT_CRITERION='FT-DECISIONES-1.0.0';
 const FT_LEGEND='Esta devolución se basa en la información que registraste y enviaste esta semana. Si hiciste algo diferente de lo reportado, avisame para corregir la lectura. Lo que no se registra no puede evaluarse.';
 function ftV6Json(v,fb){if(Array.isArray(v)||v&&typeof v==='object')return v;try{return JSON.parse(String(v||''))}catch(e){return fb;}}
-function ftReporteDias(row){return row?.ReportContractVersion==='FT-REPORTE-9.6'?6:7;}
+function ftReporteDias(row){return ['FT-REPORTE-9.6','FT-REPORTE-9.7'].includes(row?.ReportContractVersion)?6:7;}
 function ftV6Meal(v){const z=String(v||'').trim().toLowerCase();return ({ok:'literal',literal:'literal',equiv:'equivalent_declared',equivalent_declared:'equivalent_declared',other:'different_unverified',different_unverified:'different_unverified',qty:'quantity_changed',quantity_changed:'quantity_changed',skip:'skipped',skipped:'skipped',no_comio:'skipped',equiv_validada:'literal'})[z]||'unknown';}
 function ftV7DailyMeasures(row){
  const parse=v=>{const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)&&n>0?n:null;};
@@ -3374,7 +3376,12 @@ function ftV6ReadReport(row){
  const declared=known.filter(x=>x==='equivalent_declared').length;const uncertain=known.filter(x=>x==='different_unverified'||x==='quantity_changed').length;const missed=known.filter(x=>x==='skipped').length;
  const verified=0; // declaración de cálculo no equivale a validación profesional
  const withData=days.filter(d=>(d.meals||[]).some(x=>x!=='unknown')||!!d.training||!!d.water||!!d.sleepHours||!!d.weight||!!d.waist);
- const complete=days.filter((d,i)=>d.meals.slice(0,dayCount(d,i)).filter(x=>x!=='unknown').length===dayCount(d,i)&&!!d.training&&(Number(d.water)>0||['no_medi','no_registre'].includes(String(d.waterStatus||'')))&&(Number(d.sleepHours)>0||['no_medi','no_registre'].includes(String(d.sleepHoursStatus||'')))&&!!d.hunger&&!!d.energy&&(d.training!=='done'||!!d.performance));
+ const simple=row?.ReportContractVersion==='FT-REPORTE-9.7';
+ const complete=days.filter((d,i)=>{
+   const comidas=d.dietaAplicable===false||d.meals.slice(0,dayCount(d,i)).filter(x=>x!=='unknown').length===dayCount(d,i);
+   if(simple)return comidas&&['weight','waist','steps'].every(k=>Number(String(d[k]??'').replace(',','.'))>0||d[k+'Status']===(k==='steps'?'no_camine':'no_medi'));
+   return d.meals.slice(0,dayCount(d,i)).filter(x=>x!=='unknown').length===dayCount(d,i)&&!!d.training&&(Number(d.water)>0||['no_medi','no_registre'].includes(String(d.waterStatus||'')))&&(Number(d.sleepHours)>0||['no_medi','no_registre'].includes(String(d.sleepHoursStatus||'')))&&!!d.hunger&&!!d.energy&&(d.training!=='done'||!!d.performance);
+ });
  const total=days.reduce((n,d,i)=>n+(d.dietaAplicable===false?0:dayCount(d,i)+(d.skippedMealIds||[]).length),0);const coverage=total?known.length/total:0;const confirmed=literal+verified;
  const adherence=known.length?Math.round(100*confirmed/known.length):null;
  const lower=total?Math.round(100*confirmed/total):null;
@@ -3482,6 +3489,7 @@ function ftEvidence(r,lat,nut,videoRequired,videoDone){
   }
   if(nut){if(nut.Comprension)ev.push('Comprensión: '+nut.Comprension);if(nut.Viabilidad)ev.push('Viabilidad: '+nut.Viabilidad);if(nut.Friccion)ev.push('Fricción: '+nut.Friccion);}
   if(videoRequired&&!videoDone)ev.push('Video semanal obligatorio online pendiente');
+  if(lat?.WeekContext)ev.push('Observación semanal: '+lat.WeekContext);
   return ev;
 }
 function ftProofSatisfied(prev,lat){
@@ -3538,12 +3546,13 @@ function FTV9AnalisisSemanal({data,rutinas,devoluciones,videos,onRefresh}){
    const walkPct=report?ftOfHistoricalHabit(report,'walk'):null;
    const isOnline=ftNorm(r.Nivel)==='online';
    const videoDone=ftVideoForSem(videos,name,id,r,sem);
+   const simple=report?.ReportContractVersion==='FT-REPORTE-9.7';
    const indicators=[badge('Entreno',trainPct,trainPct!==null,(trainReal===null?'Sin registro':trainReal)+'/'+sessionTarget+' sesiones'),
      badge('Comidas',mealPct,mealPct!==null,mealOk+'/'+mealCount+' comidas'),
      badge('Agua',aguaPct,aguaPct!==null,aguaPct===null?'Sin pauta verificable':Math.round(aguaPct)+'% de registros evaluados'),
      badge('Sueño',sleepPct,sleepPct!==null,sleepPct===null?'Sin registro':Math.round(sleepPct)+'% de registros evaluados'),
      badge('Caminata',walkPct,walkPct!==null,walkPct===null?'Sin pauta verificable':Math.round(walkPct)+'% de registros evaluados'),
-     badge('Video',isOnline?(videoDone?100:0):null,!isOnline||report!==null,isOnline?(videoDone?'Enviado':'Pendiente'):'No aplica')];
+     badge('Video',isOnline?(videoDone?100:0):null,!isOnline||report!==null,isOnline?(videoDone?'Enviado':'Pendiente'):'No aplica')].filter(z=>!simple||!['Agua','Sueño'].includes(z.name)||z.value!==null);
    const applicable=indicators.filter(z=>z.value!==null);
    const low=applicable.filter(z=>z.value<70);
    const unknown=indicators.filter(z=>z.value===null&&z.name!=='Video');
@@ -3594,6 +3603,7 @@ function FTV9AnalisisSemanal({data,rutinas,devoluciones,videos,onRefresh}){
       h('button',{onClick:()=>navigator.clipboard?.writeText('Necesito que completes el reporte de '+x.sem+' para poder analizar tu semana. Lo que no hiciste también se informa; lo importante es responder todo.'),style:{display:'block',marginTop:'7px',padding:'8px',border:'1px solid #ddd',borderRadius:'8px'}},'Copiar recordatorio')),
     op&&x.complete&&h('div',{style:{borderTop:'1px solid #eee',marginTop:'8px',paddingTop:'10px'}},
       h('strong',{style:{fontSize:'12px'}},'1 · Reporte completo: sí'),
+      x.report?.WeekContext&&h('p',{style:{whiteSpace:'pre-wrap'}},h('strong',null,'Observación semanal · '),x.report.WeekContext),
       (ftV6Json(x.report?.SesionesRegistro,[])||[]).filter(item=>item.seriesPautadas>0||item.protocolosPautados>0).map(item=>
         h('div',{key:item.sesion,style:{fontSize:'11px',marginTop:'5px'}},
           'Sesión '+item.sesion+
@@ -3852,6 +3862,243 @@ function ftCoachFitRecipes(recipes,lockedRecipe,lockedItem,catalog,target,ranges
    }
  }
  return copy.map((r,i)=>({...r,items:r.items.map((item,j)=>({...item,grams:i===lockedRecipe&&j===lockedItem?item.grams:item.grams===null?'':Math.round(item.grams*10)/10}))}));
+}
+
+const FT_CREAR_OPCIONES=['DesayunoA','DesayunoB','AlmuerzoA','AlmuerzoB','MeriendaA','MeriendaB','CenaA','CenaB'];
+const FT_CREAR_OBJETIVOS=[['KcalObjetivo','Energía (kcal)'],['ProteinaG','Proteína (g)'],['CarbohidratosG','Carbohidratos (g)'],['GrasasG','Grasas (g)']];
+const FT_CREAR_FASES=['','Déficit','Mantenimiento','Volumen','Health Phase'];
+const ftCrearLabel=campo=>campo.slice(0,-1)+' '+campo.slice(-1);
+const ftCrearRedondear=n=>Number(n.toFixed(3));
+const ftCrearFormato=new Intl.NumberFormat('es-AR',{maximumFractionDigits:3});
+
+function ftCrearNumero(valor){
+ const texto=String(valor??'').trim().replace(/½/g,' 1/2').replace(/¼/g,' 1/4').replace(/¾/g,' 3/4').trim();
+ const fraccion=texto.match(/^(?:(\d+)\s+)?(\d+)\s*\/\s*([1-9]\d*)$/);
+ return fraccion?Number(fraccion[1]||0)+Number(fraccion[2])/Number(fraccion[3]):ftOfNum(texto);
+}
+
+function ftCrearCatalogo(rows){
+ const catalogo=new Map(), conocidos=new Set();
+ for(const row of rows){
+   const key=ftOfKey(row.Clave),name=String(row.Nombre??'').trim();
+   if(!key||!name)continue;
+   if(conocidos.has(key)){catalogo.delete(key);continue;}
+   conocidos.add(key);
+   const totals=FT_OF_NUTRI.map(k=>ftOfNum(row[k+'100g']));
+   const base=ftOfNum(row.PorcionBase),cantidad=ftOfNum(row.CantVisual),unit=String(row.UnidadVisual??'').trim();
+   const visual=base>0&&cantidad>0&&unit?{unit,grams:base/cantidad}:null;
+   catalogo.set(key,{key,name,totals,base:base>0?base:50,visual,valid:totals.every((n,i)=>n!==null&&n>=0&&n<=(i===0?1000:100))});
+ }
+ return catalogo;
+}
+function ftCrearGramos(item,food){
+ const cant=ftCrearNumero(item.cant);
+ return item.unidad==='visual'&&food?.visual&&cant>0?ftCrearRedondear(cant*food.visual.grams):cant;
+}
+function ftCrearPorcion(food,grams){
+ if(!food.visual)return ftCrearFormato.format(grams)+' g';
+ const unidades=grams/food.visual.grams,cuartos=Math.round(unidades*4);
+ if(cuartos>0&&Math.abs(cuartos/4-unidades)<.015){
+   const entero=Math.floor(cuartos/4),fraccion=['','¼','½','¾'][cuartos%4];
+   return (String(entero||'')+(entero&&fraccion?' ':'')+fraccion)+' '+food.visual.unit;
+ }
+ return '≈ '+new Intl.NumberFormat('es-AR',{maximumFractionDigits:2}).format(unidades)+' '+food.visual.unit;
+}
+
+function ftCrearCalcular(form,catalogo){
+ const objetivos=FT_CREAR_OBJETIVOS.map(([k])=>ftOfNum(form.objetivos[k]));
+ if(objetivos.some(n=>!(n>0)))throw Error('Confirmá kcal y los tres macros diarios.');
+ const options=FT_CREAR_OPCIONES.map(campo=>{
+   const opcion=form.opciones[campo];
+   if(!opcion.items.length)throw Error('Agregá alimentos a '+ftCrearLabel(campo)+'.');
+   if(opcion.libre.includes('||'))throw Error('Revisá el texto libre de '+ftCrearLabel(campo)+'.');
+   return opcion.items.map(item=>{
+     const food=catalogo.get(item.key),valor=ftCrearGramos(item,food);
+     if(!food?.valid)throw Error('Falta composición válida para '+(food?.name||item.key)+' en '+ftCrearLabel(campo)+'.');
+     if(item.fixed&&!(valor>0&&valor<=2000))throw Error('Revisá la cantidad fija de '+food.name+' en '+ftCrearLabel(campo)+'.');
+     const paso=food.visual?food.visual.grams/4:(food.base<25?1:5);
+     const candidates=[...new Set(Array.from({length:32},(_,i)=>ftCrearRedondear(paso*(i+1))).filter(n=>n>0&&n<=Math.min(2000,food.base*4)))];
+     if(!candidates.length)candidates.push(Math.min(2000,food.base));
+     const inicial=item.fixed?valor:candidates.reduce((a,b)=>Math.abs(a-(valor||food.base))<=Math.abs(b-(valor||food.base))?a:b);
+     return {food,fixed:item.fixed,grams:inicial,candidates,original:item.original&&Number(item.cant)===item.original.grams&&item.unidad==='g'?item.original:null};
+   });
+ });
+ const indices=Array.from({length:16},(_,mask)=>[0,1,2,3].map(i=>i*2+((mask>>i)&1)));
+ const totals=options.map(items=>items.reduce((sum,item)=>sum.map((n,i)=>n+item.food.totals[i]*item.grams/100),[0,0,0,0]));
+ const sums=indices.map(ids=>ids.reduce((sum,i)=>sum.map((n,j)=>n+totals[i][j]),[0,0,0,0]));
+ const pesos=[12,2,1,1];
+ const score=day=>day.reduce((total,n,i)=>total+pesos[i]*((n-objetivos[i])/objetivos[i])**2,0);
+ for(let pass=0;pass<24;pass++){
+   let changed=false;
+   options.forEach((items,index)=>{
+     const days=sums.filter((_,mask)=>indices[mask].includes(index));
+     items.filter(x=>!x.fixed).forEach(item=>{
+       const delta=g=>item.food.totals.map(n=>n*(g-item.grams)/100);
+       const cost=g=>{
+         const d=delta(g);
+         return days.reduce((a,day)=>a+score(day.map((n,i)=>n+d[i])),0);
+       };
+       let best=item.grams,bestCost=cost(best);
+       for(const g of item.candidates){const c=cost(g);if(c<bestCost-1e-9){best=g;bestCost=c;}}
+       if(best===item.grams)return;
+       const d=delta(best);
+       days.forEach(day=>d.forEach((n,i)=>day[i]+=n));
+       item.grams=best;
+       changed=true;
+     });
+   });
+   if(!changed)break;
+ }
+ const margins=[.05,.10,.15,.10];
+ const combinaciones=sums.map((sum,i)=>({label:indices[i].map(n=>ftCrearLabel(FT_CREAR_OPCIONES[n])).join(' · '),sum,
+   dentro:sum.every((n,j)=>Math.abs(n-objetivos[j])<=objetivos[j]*margins[j]+1e-8)}));
+ const opciones=Object.fromEntries(FT_CREAR_OPCIONES.map((campo,i)=>[campo,{
+   libre:form.opciones[campo].libre.trim(),
+   items:options[i].map(item=>({key:item.food.key,name:item.food.name,grams:item.grams,fixed:item.fixed,
+     portion:item.original?.grams===item.grams?item.original.portion:ftCrearPorcion(item.food,item.grams)}))
+ }]));
+ return {opciones,combinaciones,objetivos,dentro:combinaciones.filter(c=>c.dentro).length};
+}
+
+function ftCrearForm(row,diet,med){
+ const opciones=Object.fromEntries(FT_CREAR_OPCIONES.map(campo=>{
+   const [ingredientes,...extras]=String(row?.[campo]||'').split(/\s*\|\|\s*/);
+   const fixed=ftCoachJSON(row?.PorcionesFijas,{})?.[campo]||[];
+   const items=ingredientes.split(/\s+\/\s+/).filter(Boolean).flatMap(texto=>{
+     const [key,raw,porcion]=texto.split('|').map(s=>s.trim()),grams=ftOfNum(raw);
+     return key&&grams>0&&porcion?[{key:ftOfKey(key),cant:String(grams),unidad:'g',fixed:Array.isArray(fixed)&&fixed.some(x=>ftOfKey(x)===ftOfKey(key)),original:{grams,portion:porcion}}]:[];
+   });
+   return [campo,{items,libre:extras.join(' || ').replace(/^libre\s*:\s*/i,'')}];
+ }));
+ const objetivos={KcalObjetivo:row?.KcalObjetivo||diet.KcalObjetivo||'',ProteinaG:row?.ProteinaG||diet.PObjetivo||'',
+   CarbohidratosG:row?.CarbohidratosG||diet.CObjetivo||'',GrasasG:row?.GrasasG||diet.GObjetivo||''};
+ const fase=FT_CREAR_FASES.find(p=>p&&ftOfKey(p)===ftOfKey(row?.FaseSugerida||diet.FaseNutricional))||'';
+ return {opciones,objetivos,fase,mantenimiento:row?.KcalMantenimiento||diet.KcalMantenimiento||med.mantenimiento||''};
+}
+
+function ftCrearMediciones(diagnostico,ficha,rutina,peso,cintura){
+ const dato=(...vals)=>vals.find(v=>String(v??'').trim());
+ const sexo=dato(diagnostico?.Sexo,ficha?.Sexo,rutina?.Sexo),edad=ftOfNum(dato(diagnostico?.Edad,ficha?.Edad,rutina?.Edad));
+ const altura=ftOfNum(dato(diagnostico?.Altura,ficha?.Altura,rutina?.Altura));
+ const pesoKg=peso?.p||ftOfNum(dato(diagnostico?.PesoActual,ficha?.PesoRef,rutina?.PesoRef));
+ const cinturaCm=cintura?.c||ftOfNum(dato(diagnostico?.CinturaInicial,ficha?.CinturaInicial,rutina?.CinturaInicial));
+ const actividadBase=dato(diagnostico?.ActividadHabitual,ficha?.ActividadHabitual,rutina?.ActividadHabitual);
+ const actividad=actividadBase||[diagnostico?.P2_Deporte&&'Deporte: '+diagnostico.P2_Deporte,
+   diagnostico?.P3_Regular&&'Entrenamiento regular: '+diagnostico.P3_Regular].filter(Boolean).join(' · ');
+ const sexoClave=ftOfKey(sexo),coef=['m','masculino','h','hombre','varon'].includes(sexoClave)?5:['f','femenino','mujer'].includes(sexoClave)?-161:null;
+ const factorActividad={sedentaria:1.2,sedentario:1.2,ligera:1.375,moderada:1.55,alta:1.725,'muy alta':1.9}[ftOfKey(actividadBase)];
+ const factor=factorActividad||1.2;
+ const mantenimiento=pesoKg>0&&altura>0&&edad>=18&&coef!==null?Math.round((10*pesoKg+6.25*altura-5*edad+coef)*factor):null;
+ return {sexo,edad,altura,pesoKg,cinturaCm,actividad,pesoFecha:peso?.date,cinturaFecha:cintura?.date,factorConfirmado:!!factorActividad,
+   rfm:ftRFM(altura,cinturaCm,sexo),faseSugerida:cinturaCm>0&&altura>0&&cinturaCm/altura>=.5?'Déficit':'Pendiente',
+   mantenimiento,factor};
+}
+
+function FtCrearMenu({campo,opcion,catalogo,onChange}){
+ const [busqueda,setBusqueda]=useState('');
+ const buscar=ftOfKey(busqueda);
+ const foods=buscar?[...catalogo.values()].filter(f=>ftOfKey(f.name).includes(buscar)||f.key.includes(buscar)).slice(0,12):[];
+ const update=(i,patch)=>onChange({...opcion,items:opcion.items.map((x,j)=>i===j?{...x,...patch}:x)});
+ return h('section',{style:{background:'#fff',padding:12,borderRadius:10,marginBottom:8}},
+   h('h3',{style:{margin:'0 0 8px'}},ftCrearLabel(campo)),
+   h('input',{style:FT_OF_FIELD,'aria-label':'Buscar alimentos en '+ftCrearLabel(campo),placeholder:'Buscar en Menus',value:busqueda,onChange:e=>setBusqueda(e.target.value)}),
+   buscar&&h('div',null,foods.length?foods.map(food=>h('button',{key:food.key,type:'button',disabled:opcion.items.some(x=>x.key===food.key)||opcion.items.length>=30,
+     onClick:()=>{onChange({...opcion,items:[...opcion.items,{key:food.key,cant:'',unidad:'g',fixed:false}]});setBusqueda('');}},'Agregar '+food.name+(food.valid?'':' · composición pendiente'))):'Sin coincidencias'),
+   ...opcion.items.map((item,i)=>{
+     const food=catalogo.get(item.key),grams=ftCrearGramos(item,food);
+     return h('div',{key:item.key+'-'+i,style:{padding:'10px 0',borderBottom:'1px solid #ddd'}},
+       h('strong',null,food?.name||item.key),' ',
+       h('button',{type:'button',onClick:()=>onChange({...opcion,items:opcion.items.filter((_,j)=>j!==i)})},'Quitar'),
+       h('div',null,h('label',null,h('input',{type:'checkbox',checked:item.fixed,onChange:e=>update(i,{fixed:e.target.checked})}),' Fijar porción')),
+       h('div',{style:{display:'flex',gap:6}},
+         h('input',{style:FT_OF_FIELD,inputMode:'decimal','aria-label':'Cantidad de '+(food?.name||item.key),value:item.cant,placeholder:item.fixed?'Cantidad fija':'Cantidad orientativa',onChange:e=>update(i,{cant:e.target.value,original:null})}),
+         h('select',{'aria-label':'Unidad de '+(food?.name||item.key),value:item.unidad,onChange:e=>update(i,{unidad:e.target.value,cant:'',original:null})},
+           h('option',{value:'g'},'Gramos'),food?.visual&&h('option',{value:'visual'},food.visual.unit))),
+       grams>0&&h('small',null,ftCrearFormato.format(grams)+' g'),
+       !food?.valid&&h('small',{style:{display:'block',color:'#9a3412'}},'Composición pendiente en Menus.'));
+   }),
+   h('label',null,'Libre (opcional)',h('input',{style:FT_OF_FIELD,maxLength:1000,value:opcion.libre,onChange:e=>onChange({...opcion,libre:e.target.value})})));
+}
+
+function FtCrearPauta({asesoradoId,diagnostico,ficha,rutina,peso,cintura}){
+ const [clave,setClave]=useState(''),[base,setBase]=useState(null),[form,setForm]=useState(null),[preview,setPreview]=useState(null);
+ const [busy,setBusy]=useState(false),[status,setStatus]=useState('');
+ const med=ftCrearMediciones(diagnostico,ficha,rutina,peso,cintura);
+ const draftKey='ft_crear_pauta_'+asesoradoId;
+ async function cargar(conservar){
+   setBusy(true);setStatus('');
+   try{
+     const [res,menus,dietas]=await Promise.all([ftOfPost({action:'ftPautaEditor',asesoradoId,coachKey:clave}),ftOfGet('menus'),ftOfGet('dietas')]);
+     if(!Array.isArray(menus)||!Array.isArray(dietas))throw Error('No se pudo cargar Menus o Dietas.');
+     const diet=dietas.find(d=>String(d.AsesoradoID)===String(asesoradoId))||{};
+     const next={...res,diet,catalogo:ftCrearCatalogo(menus)};
+     let draft=null;
+     try{draft=ftCoachJSON(localStorage.getItem(draftKey),null);}catch(_e){}
+     setForm(conservar&&form?form:draft?.form||ftCrearForm(res.fila,diet,med));
+     setBase({...next,revision:conservar?next.revision:draft?.baseRevision??next.revision});
+     setPreview(null);
+     setStatus(conservar?'Base actualizada. Revisá el borrador y recalculá antes de aprobar.':
+       draft&&draft.baseRevision!==next.revision?'La fila cambió. Revisá tu borrador y actualizá la base antes de aprobar.':'');
+   }catch(e){setStatus(e.message);}
+   finally{setBusy(false);}
+ }
+ function editar(next){
+   setForm(next);setPreview(null);
+   try{localStorage.setItem(draftKey,JSON.stringify({baseRevision:base.revision,form:next}));setStatus('');}
+   catch(_e){setStatus('El navegador no pudo guardar el borrador. Mantené la ficha abierta.');}
+ }
+ async function aprobar(){
+   setBusy(true);setStatus('');
+   try{
+     const result=await ftOfPost({action:'ftPautaAprobar',asesoradoId,coachKey:clave,baseRevision:base.revision,
+       opciones:preview.opciones,objetivos:form.objetivos,fase:form.fase,mantenimiento:form.mantenimiento});
+     setBase(b=>({...b,revision:result.revision,fila:{EstadoPauta:'Aprobado',ValidacionAB:result.revisionAB}}));
+     setForm(f=>({...f,opciones:Object.fromEntries(FT_CREAR_OPCIONES.map(k=>[k,{...f.opciones[k],items:preview.opciones[k].items.map(x=>({
+       key:x.key,fixed:x.fixed,unidad:'g',cant:String(x.grams),original:{grams:x.grams,portion:x.portion}}))}]))}));
+     setPreview(null);
+     try{localStorage.removeItem(draftKey);}catch(_e){}
+     setStatus('Pauta aprobada. Personalizada la muestra en la próxima lectura.');
+   }catch(e){setStatus(e.message);}
+   finally{setBusy(false);}
+ }
+ const show=(val,unidad,fecha)=>val?String(val)+(unidad?' '+unidad:'')+(fecha?' · '+ftMedDateLabel(fecha,true):''):'Pendiente';
+ return h('section',{style:{background:'#f4f4f5',color:'#111827'}},
+   h('h2',null,'Crear pauta'),
+   h('div',{style:{background:'#fff',padding:12,borderRadius:10}},
+     ...[['Sexo biológico',med.sexo],['Edad',show(med.edad,'años')],['Estatura',show(med.altura,'cm')],
+       ['Peso actual',show(med.pesoKg,'kg',med.pesoFecha)],['Cintura',show(med.cinturaCm,'cm',med.cinturaFecha)],
+       ['Actividad habitual',med.actividad],['Grasa estimada (RFM)',show(med.rfm,'%')],['Fase sugerida',med.faseSugerida]]
+       .map(([label,v])=>h('div',{key:label},h('strong',null,label+' · '),v||'Pendiente')),
+     med.mantenimiento&&h('div',null,'Mantenimiento estimado · '+med.mantenimiento+' kcal (Mifflin–St Jeor × '+med.factor+(med.factorConfirmado?'':' provisional, actividad sin factor confirmado')+')')),
+   !asesoradoId?h('p',null,'Falta AsesoradoID en la ficha.'):
+   !form?h('form',{onSubmit:e=>{e.preventDefault();cargar(false);}},
+     h('label',null,'Clave de aprobación',h('input',{style:FT_OF_FIELD,type:'password',autoComplete:'off',value:clave,onChange:e=>setClave(e.target.value)})),
+     h('button',{type:'submit',disabled:busy||!clave},busy?'Cargando…':'Abrir editor')):
+   h('fieldset',{disabled:busy,style:{border:0,padding:0,minWidth:0}},
+     h('div',{style:{padding:'10px 0'}},'Estado en Sheets · '+(base.fila?.EstadoPauta||'Sin fila'),base.fila?.ValidacionAB&&h('div',null,base.fila.ValidacionAB),
+       h('p',null,'El borrador se guarda en este navegador. La pauta visible se actualiza al aprobar.'),
+       h('button',{type:'button',onClick:()=>cargar(true)},'Actualizar base y conservar borrador')),
+     h('label',null,'Mantenimiento (kcal)',h('input',{style:FT_OF_FIELD,type:'number',min:1,value:form.mantenimiento,onChange:e=>editar({...form,mantenimiento:e.target.value})})),
+     h('label',null,'Fase para la pauta',h('select',{style:FT_OF_FIELD,value:form.fase,onChange:e=>editar({...form,fase:e.target.value})},
+       FT_CREAR_FASES.map(v=>h('option',{key:v,value:v},v||'Por confirmar')))),
+     ...FT_CREAR_OBJETIVOS.map(([k,label])=>h('label',{key:k},label,h('input',{style:FT_OF_FIELD,type:'number',min:0,step:'any',value:form.objetivos[k],
+       onChange:e=>editar({...form,objetivos:{...form.objetivos,[k]:e.target.value}})}))),
+     ...FT_CREAR_OPCIONES.map(campo=>h(FtCrearMenu,{key:campo,campo,opcion:form.opciones[campo],catalogo:base.catalogo,
+       onChange:opcion=>editar({...form,opciones:{...form.opciones,[campo]:opcion}})})),
+     h('button',{type:'button',onClick:()=>{try{setPreview(ftCrearCalcular(form,base.catalogo));setStatus('');}catch(e){setPreview(null);setStatus(e.message);}}},'Calcular porciones'),
+     preview&&h('section',null,h('h3',null,'Vista previa'),
+       ...FT_CREAR_OPCIONES.map(k=>h('div',{key:k},h('strong',null,ftCrearLabel(k)),
+         h('ul',null,preview.opciones[k].items.map((x,i)=>h('li',{key:i},x.name+' · '+ftCrearFormato.format(x.grams)+' g · '+x.portion+(x.fixed?' · fija':''),
+           !x.fixed&&h('button',{type:'button',onClick:()=>editar({...form,opciones:{...form.opciones,[k]:{...form.opciones[k],items:form.opciones[k].items.map((item,j)=>j===i?{...item,fixed:true,cant:String(x.grams),unidad:'g'}:item)}}})},'Fijar cantidad')))),
+         preview.opciones[k].libre&&h('p',null,'Libre: '+preview.opciones[k].libre))),
+       h('details',null,h('summary',null,preview.dentro+'/16 dentro de las referencias'),
+         h('p',null,'Referencias informativas · energía ±5%, proteína ±10%, carbohidratos ±15%, grasas ±10%.'),
+         ...preview.combinaciones.map(c=>h('div',{key:c.label,style:{marginBottom:6}},c.label+' · '+c.sum.map((n,i)=>{
+           const desvio=Math.round((n-preview.objetivos[i])/preview.objetivos[i]*100);
+           return Math.round(n)+' '+['kcal','g P','g C','g G'][i]+' ('+(desvio>0?'+':'')+desvio+'%)';
+         }).join(' · ')))),
+       h('button',{type:'button',onClick:aprobar},'Aprobar pauta'))),
+   status&&h('p',{role:'status','aria-live':'polite'},status));
 }
 
 function FtOfficialDiet({name,asesoradoId,rutina,onRefresh}){
