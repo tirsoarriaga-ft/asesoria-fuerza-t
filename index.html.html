@@ -3477,8 +3477,7 @@ function ftOpcionesComida(orientacion,comida){
   return orientacion?.comidas?.find(c=>c.nombre===comida)?.opciones.map(o=>o.opcion)||['A','B'];
 }
 const FT_SEGUIMIENTO_RESPUESTAS=[
-  ['ok','Hice {menu} y respeté las porciones.'],['qty','Hice {menu} con otras porciones.'],
-  ['other','Comí otra cosa.'],['no_comio','Salteé la comida.']
+  ['qty','Hice {menu} con otras porciones'],['other','Comí otra cosa'],['no_comio','No comí']
 ];
 const FT_SEGUIMIENTO_CARD={background:'#F8FAFC',color:'#111827',borderRadius:12,padding:14,marginBottom:12};
 const FT_SEGUIMIENTO_GRID={display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:8};
@@ -3487,15 +3486,18 @@ function FtOpcionesDieta({children}){
     h('div',{key:child.key,style:{minWidth:0,overflowWrap:'anywhere',gridColumn:a.length===1||i>=2?'1/-1':undefined}},child)));
 }
 function FtCumplimiento({comida,dia,opciones,onChange,disabled}){
-  const at=ftV9MealIds(dia).indexOf(comida),v=dia.meals?.[at]||'',proof=dia.mealProof?.[at]||'';
-  const historical=v&&!FT_SEGUIMIENTO_RESPUESTAS.some(([k])=>k===v);
+  const at=ftV9MealIds(dia).indexOf(comida),estado=dia.meals?.[at]||'',proof=dia.mealProof?.[at]||'';
+  const pendiente=estado==='ok'&&!opciones.includes(proof);
+  const historico=estado&&estado!=='ok'&&!FT_SEGUIMIENTO_RESPUESTAS.some(([k])=>k===estado);
+  const valor=estado==='ok'?(pendiente?'ok':'ok:'+proof):estado;
   return h('div',{style:{marginTop:12}},
-    h('label',null,'¿Cómo cumpliste esta comida?',h('select',{style:{...inp,width:'100%',color:'#111827'},value:v,disabled,
-      onChange:e=>onChange(e.target.value,e.target.value==='ok'?(opciones.includes(proof)?proof:opciones.length===1?opciones[0]:''):'')},
-      h('option',{value:''},'Elegí una respuesta'),historical&&h('option',{value:v},'Respuesta histórica'),
-      ...FT_SEGUIMIENTO_RESPUESTAS.map(([k,t])=>h('option',{key:k,value:k},t.replace('{menu}',opciones.join('/')))))),
-    v==='ok'&&(opciones.length>1||!opciones.includes(proof))&&h('label',null,'¿Qué opción seguiste?',h('select',{style:{...inp,width:'100%',color:'#111827'},value:proof,disabled,onChange:e=>onChange(v,e.target.value)},
-      h('option',{value:''},'Elegí la opción'),...opciones.map(o=>h('option',{key:o,value:o},'Menú '+o)))));
+    h('label',null,'¿Cómo cumpliste esta comida?',h('select',{style:{...inp,width:'100%',color:'#111827'},value:valor,disabled,
+      onChange:e=>{const v=e.target.value;v.startsWith('ok:')?onChange('ok',v.slice(3)):onChange(v,'');}},
+      h('option',{value:''},'Elegí una respuesta'),
+      pendiente&&h('option',{value:'ok',disabled:true},'Elegí qué menú hiciste'),
+      historico&&h('option',{value:estado,disabled:true},'Respuesta histórica'),
+      ...opciones.map(o=>h('option',{key:o,value:'ok:'+o},'Hice '+o+' y respeté porciones')),
+      ...FT_SEGUIMIENTO_RESPUESTAS.map(([k,t])=>h('option',{key:k,value:k},t.replace('{menu}',opciones.join('/')))))));
 }
 async function ftPersonalPost(action,data,timeout=20000){
   const res=await fetchTimeout(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...data})},timeout);
@@ -3534,28 +3536,45 @@ function ftFotoJpeg(file){
   });
 }
 const FT_SEGUIMIENTO_PERFILES=[['frente','De frente'],['costado','De costado'],['espaldas','De espaldas']];
+function ftFotoDispositivo(id){
+  const key='ft_fotos_dispositivo_'+id;
+  const existente=_ftGet(key);
+  if(existente)return existente;
+  const bytes=window.crypto.getRandomValues(new Uint8Array(32));
+  const valor=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  localStorage.setItem(key,valor);
+  return valor;
+}
 function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devolucion,onOpenDevolucion,devRead}){
   const hoy=ftHoySeguimiento();
   const [izq,setIzq]=useState(real),[der,setDer]=useState(Math.max(1,real-1)),[perfil,setPerfil]=useState(0);
   const [comparar,setComparar]=useState(false),[fotos,setFotos]=useState({}),[cargas,setCargas]=useState({});
-  const [token,setToken]=useState(()=>_ftGet('ft_hist_token_'+id)||''),[entrada,setEntrada]=useState(''),[rev,setRev]=useState(0);
-  const [error,setError]=useState('');
+  const token=_ftGet('ft_fotos_token_'+id)||_ftGet('ft_hist_token_'+id)||'';
+  const [rev,setRev]=useState(0),[error,setError]=useState('');
   const actual=getWkForNum(user,real);
   useEffect(()=>{
-    if(!id||!token||!comparar)return;
+    if(!id||!comparar)return;
+    let dispositivo;
+    try{dispositivo=ftFotoDispositivo(id);}
+    catch(e){setError('El navegador no pudo guardar el acceso a tus fotos.');return;}
     let active=true;
     const f=FT_SEGUIMIENTO_PERFILES[perfil][0],weeks=[...new Set([izq,der])];
-    Promise.all(weeks.map(n=>ftPersonalPost('ftFotoLeer',{asesoradoId:id,token,sem:'sem_'+n,perfil:f}).then(r=>[n+'_'+f,r.foto])))
+    Promise.all(weeks.map(n=>ftPersonalPost('ftFotoLeer',{asesoradoId:id,token,dispositivo,sem:'sem_'+n,perfil:f}).then(r=>[n+'_'+f,r.foto])))
       .then(rows=>{if(active){setError('');setFotos(s=>({...s,...Object.fromEntries(rows)}));}})
       .catch(e=>{if(active)setError(e.message);});
     return()=>{active=false;};
   },[id,token,comparar,izq,der,perfil,rev]);
   async function subir(f,file){
-    if(!file||!id||!token)return;
+    if(!file)return;
+    if(!id){
+      setCargas(s=>({...s,[f]:{file,error:'Esperá a que cargue tu ficha y volvé a intentar.'}}));
+      return;
+    }
     setCargas(s=>({...s,[f]:{file,busy:true}}));
     try{
+      const dispositivo=ftFotoDispositivo(id);
       const jpeg=await ftFotoJpeg(file);
-      await ftPersonalPost('ftFotoGuardar',{asesoradoId:id,token,sem:actual.id,perfil:f,jpeg},45000);
+      await ftPersonalPost('ftFotoGuardar',{asesoradoId:id,user,token,dispositivo,sem:actual.id,perfil:f,jpeg},45000);
       setCargas(s=>({...s,[f]:{ok:true}}));setRev(x=>x+1);
     }catch(e){setCargas(s=>({...s,[f]:{file,error:e.message||'Error al subir'}}));}
   }
@@ -3565,7 +3584,7 @@ function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devoluc
     return h('div',null,h('select',{'aria-label':label,value:n,onChange:e=>set(Number(e.target.value))},opciones),
       h('p',null,ftWeekRange(w)+(n===real?' · Parcial':'')),
       ...['Peso','Cintura'].map((name,i)=>h('p',{key:name},name+' '+(a[i].prom==null?'—':a[i].prom.toLocaleString('es-AR',{maximumFractionDigits:2})+(i?' cm':' kg'))+' · '+a[i].n+' registros')),
-      token&&(f?h('img',{src:f,alt:FT_SEGUIMIENTO_PERFILES[perfil][1]+' · Semana '+n,style:{width:'100%',maxHeight:360,objectFit:'contain'}}):
+      (f?h('img',{src:f,alt:FT_SEGUIMIENTO_PERFILES[perfil][1]+' · Semana '+n,style:{width:'100%',maxHeight:360,objectFit:'contain'}}):
         f===null?h('p',null,'Sin foto de este perfil'):error?null:h('p',null,'Consultando foto…')));
   }
   return h('div',null,
@@ -3574,13 +3593,11 @@ function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devoluc
       ...Object.keys(pending).map(date=>h('p',{key:date,role:'status'},ftMedDateLabel(date,true)+' · Pendiente de sincronizar ',h('button',{type:'button',onClick:()=>onRetry(date)},'Reintentar')))),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Fotos semanales'),
       h('p',null,'Tomá las fotos de los tres perfiles el mismo día. Son opcionales.'),
-      (!token||error)&&h('form',{onSubmit:e=>{e.preventDefault();const t=entrada.trim();if(t){_ftSet('ft_hist_token_'+id,t);setToken(t);setRev(x=>x+1);setEntrada('');}}},
-        h('label',null,'Acceso individual a fotos',h('input',{type:'password',value:entrada,onChange:e=>setEntrada(e.target.value)})),h('button',{disabled:!id||!entrada},'Conectar')),
       ...FT_SEGUIMIENTO_PERFILES.map(([f,label])=>h('div',{key:f,style:{margin:'8px 0'}},
-        h('button',{type:'button',disabled:!token||cargas[f]?.busy,onClick:()=>document.getElementById('ft-foto-'+f)?.click()},(cargas[f]?.ok?'Reemplazar · ':'+ ')+label),
+        h('button',{type:'button',disabled:!!cargas[f]?.busy,onClick:()=>document.getElementById('ft-foto-'+f)?.click()},(cargas[f]?.ok?'Reemplazar · ':'+ ')+label),
         h('input',{id:'ft-foto-'+f,type:'file',accept:'image/*',hidden:true,onChange:e=>{subir(f,e.target.files?.[0]);e.target.value='';}}),
         cargas[f]?.busy&&h('span',{role:'status'},' Subiendo…'),cargas[f]?.ok&&h('span',{role:'status'},' Foto guardada'),
-        cargas[f]?.error&&h('div',{role:'status'},cargas[f].error,' ',h('button',{type:'button',onClick:()=>subir(f,cargas[f].file)},'Reintentar'))))),
+        cargas[f]?.error&&h('div',{role:'status'},cargas[f].error,' ',cargas[f].file&&h('button',{type:'button',onClick:()=>subir(f,cargas[f].file)},'Reintentar'))))),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('button',{type:'button','aria-expanded':comparar,onClick:()=>{if(!comparar)setPerfil(0);setComparar(x=>!x);}},'Ver progreso'),
       comparar&&h('div',null,h('div',null,h('button',{type:'button','aria-label':'Perfil anterior',onClick:()=>setPerfil(p=>(p+2)%3)},'←'),' '+FT_SEGUIMIENTO_PERFILES[perfil][1]+' ',
         h('button',{type:'button','aria-label':'Siguiente perfil',onClick:()=>setPerfil(p=>(p+1)%3)},'→')),
