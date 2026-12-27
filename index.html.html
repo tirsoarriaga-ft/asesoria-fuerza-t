@@ -1390,7 +1390,11 @@ function FtTecnicaSesion({pautada,eleccion,ejecucion,deshabilitado,soloLectura,o
      boton('No la hice',()=>onRegistrar(FT_INTENSIDAD_NO_REALIZADA),noHecha)));
 }
 
-function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSessionReps,sessionKg,setSessionKg,persistedExecKg,hist,wk,loadingExes,isViewingPast,isViewingFuture,realWkNum,onReloadHist,focusTarget}){
+function FtPrecargarSerie({carga,guardar}){
+  useEffect(()=>{guardar(carga);},[carga,guardar]);
+  return null;
+}
+function Training({registroListo,exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSessionReps,sessionKg,setSessionKg,persistedExecKg,hist,wk,loadingExes,isViewingPast,isViewingFuture,realWkNum,onReloadHist,focusTarget}){
   // T3: el pasado se renderiza SOLO desde el snapshot de ESA semana.
   var _historicalSnapshotMissing=false;
   var _wSnap=null;
@@ -1446,7 +1450,6 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
   const hasSeriesKgEdit=(sess,id,n)=>Object.prototype.hasOwnProperty.call(seriesKg?.[sess]?.[id]||{},'k'+n);
   const setSerieKg=(sess,id,n,val)=>{
     if(isViewingPast||isViewingFuture)return;
-    // Sólo guardar valores ingresados o confirmados conscientemente.
     const actual=readKgSeries();
     const next={...actual,[sess]:{...(actual[sess]||{}),[id]:{...(actual[sess]?.[id]||{}),['k'+n]:val}}};
     if(!_ftSafeSetItem(kgSeriesKey,JSON.stringify(next),user)){
@@ -2680,9 +2683,9 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     const isOmit=!!omission(activeSess,ex.origId??ex.id)?.[k];
                     const exOmit=!!omission(activeSess,ex.origId??ex.id)?.all;
                     const allOmit=isOmit||exOmit;
-                    const sugerir=i===0&&suggested!==null&&!hasSeriesKgEdit(activeSess,ex.id,1)&&!allOmit&&!isViewingPast&&!isViewingFuture;
+                    const sugerir=i===0&&suggested!==null&&registroListo&&!loadingExes&&!hasSeriesKgEdit(activeSess,ex.id,1)&&!allOmit&&!sessionNo[activeSess]&&!isViewingPast&&!isViewingFuture;
                     const kgVisible=sugerir?String(suggested):kgVal;
-                    const hasKg=ftSerieKgRegistrado(kgVal);
+                    const hasKg=ftSerieKgRegistrado(kgVisible);
                     const hasReps=ftRepsPositivas(repVal)!==null;
                     const isRecorded=!allOmit&&hasKg&&hasReps;
                     const prevOmit=i>0&&!!omission(activeSess,ex.origId??ex.id)?.['r'+i];
@@ -2691,12 +2694,15 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                     const below=!allOmit&&!String(kgVal).trim()&&!hasReps&&ftSerieAnteriorBajoRango(prevRep,ex.low,ex.hi);
                     const canSetLoad=!allOmit&&!String(kgVal).trim()&&!isViewingPast&&!isViewingFuture;
                     return h('div',{key:k,id:'ft-ejercicio-'+(ex.origId??ex.id)+'-r'+(i+1),className:'ft-effective-series',style:{background:allOmit?'#3F3030':'#27272B',borderRadius:'12px',minWidth:0,opacity:exOmit?.65:1}},
+                      sugerir&&h(FtPrecargarSerie,{carga:String(suggested),guardar:valor=>{
+                        if(!Object.prototype.hasOwnProperty.call(readKgSeries()?.[activeSess]?.[ex.id]||{},'k1'))setSerieKg(activeSess,ex.id,1,valor);
+                      }}),
                       h('div',{style:{...lbl,color:'#D2D2D7'}},'Serie efectiva '+(i+1)),
                       !allOmit&&h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}},
                         h('div',null,
-                          h('div',{style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},sugerir?'Kg sugeridos':'Kg reales'),
+                          h('div',{style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},'Kg'),
                           h('input',{className:'ft-series-input',type:'text',inputMode:'decimal',placeholder:'kg',value:kgVisible,
-                            'aria-label':sugerir?'Kg sugeridos, serie 1':'Kg reales, serie '+(i+1),
+                            'aria-label':'Kg, serie '+(i+1),
                             disabled:allOmit||isViewingPast||isViewingFuture,
                             onChange:e=>setSerieKg(activeSess,ex.id,i+1,e.target.value),style:{...inp}})
                         ),
@@ -2705,12 +2711,11 @@ function Training({exes,setExes,setSaved,saved,user,cfg,setCfg,sessionReps,setSe
                           h('input',{className:'ft-series-input',type:'text',inputMode:'numeric',placeholder:'reps',value:allOmit?'':repVal,disabled:allOmit||isViewingPast||isViewingFuture,onChange:e=>{const r=e.target.value;setRep(activeSess,ex.id,k,r);} ,style:{...inp}})
                         )
                       ),
-                      canSetLoad&&i===0&&sugerir&&h('button',{type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,String(suggested)),style:{background:'transparent',color:'#FFB380',border:'none',padding:'7px 0 1px',fontSize:'10px',fontWeight:'700',cursor:'pointer'}},'Usé '+suggested+' kg'),
                       canSetLoad&&i>0&&ftSerieKgRegistrado(previousKg)&&h('button',{className:'ft-series-same',type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,previousKg),title:previousKg+' kg','aria-label':'Usar misma carga: '+previousKg+' kg'},'Usar misma carga'),
                       below&&canSetLoad&&h('div',{className:'ft-series-warning'},'Considerá bajar la carga'),
-                      canSetLoad&&(sugerir||!hasReps)&&h('div',{className:'ft-series-hint'},sugerir?'Confirmá los kg sugeridos o editá el campo con la carga que usaste.':'Anotá los kg que usaste'),
+                      canSetLoad&&!sugerir&&!hasReps&&h('div',{className:'ft-series-hint'},'Anotá los kg que usaste'),
                       isRecorded&&h('div',{style:{fontSize:'10px',color:'#B9EBD2',marginTop:'6px'}},'✓ Serie completa'),
-                      !exOmit&&(isOmit||!hasKg&&!hasReps)&&h('button',{className:'ft-training-action',type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':'No lo hice · serie')
+                      !exOmit&&(isOmit||!hasReps)&&h('button',{className:'ft-training-action',type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':'No lo hice · serie')
                     );
                   })
                 ),
@@ -3399,6 +3404,31 @@ function ftSessionAudit(user,wk,cfg,exes,sr,registro){
 // FT V9.2: identidad de comidas por fecha, sin reescribir registros anteriores.
 const FT_V9_MEAL_IDS=['desayuno','almuerzo','merienda','cena'];
 const FT_V9_MEAL_LABELS={desayuno:'Desayuno',almuerzo:'Almuerzo',merienda:'Merienda',cena:'Cena'};
+function ftFusionDiaComidas(preferido={},respaldo={},dia={}){
+  const campos=['meals','mealProof','mealDetail','mealKcal','mealProtein'];
+  if(!campos.some(k=>Array.isArray(preferido[k])||Array.isArray(respaldo[k])))return dia;
+  const idsDe=d=>{
+    const ids=['desayuno','almuerzo','merienda','cena'];
+    if(Array.isArray(d.mealIds)&&[3,4].includes(d.mealIds.length)&&new Set(d.mealIds).size===d.mealIds.length&&d.mealIds.every(k=>ids.includes(k)))return d.mealIds;
+    return Number(d.mealCount)===3||(!d.mealCount&&d.meals?.length===3)?ids.filter(k=>k!=='merienda'):ids;
+  };
+  const idsP=idsDe(preferido),idsR=idsDe(respaldo);
+  const activo=d=>d.meals?.some(Boolean)||Object.keys(d.mealEditedAt||{}).length>0;
+  const base=activo(preferido)||!activo(respaldo)?preferido:respaldo;
+  const ids=base===preferido?idsP:idsR;
+  const registros=ids.map(id=>{
+    const p=idsP.indexOf(id),r=idsR.indexOf(id);
+    const tp=Number(preferido.mealEditedAt?.[id])||0,tr=Number(respaldo.mealEditedAt?.[id])||0;
+    const usaP=p>=0&&(r<0||(tp||tr?tp>=tr:!!preferido.meals?.[p]||!respaldo.meals?.[r]));
+    return {dia:usaP?preferido:respaldo,indice:usaP?p:r,fecha:usaP?tp:tr};
+  });
+  const resultado={...dia,mealIds:ids,mealCount:ids.length};
+  if(base.pautaHorario)resultado.pautaHorario=base.pautaHorario;
+  if(Array.isArray(base.skippedMealIds))resultado.skippedMealIds=base.skippedMealIds;
+  resultado.mealEditedAt=Object.fromEntries(ids.flatMap((id,i)=>registros[i].fecha?[[id,registros[i].fecha]]:[]));
+  for(const campo of campos)resultado[campo]=registros.map(({dia,indice})=>dia[campo]?.[indice]??'');
+  return resultado;
+}
 function ftV9MealIds(day, fallback=4){
  const explicit=Array.isArray(day&&day.mealIds)?day.mealIds.filter(x=>FT_V9_MEAL_IDS.includes(x)):[];
  if((explicit.length===3||explicit.length===4)&&new Set(explicit).size===explicit.length)
@@ -3436,9 +3466,8 @@ function ftMealDayCount(d,fallback){
 function ftCamposDiaOficial(d,ids,dietaActiva,orientacion,caminata){
  const faltan=[];
  if(dietaActiva)ids.forEach((meal,i)=>{
-   const r=d.meals?.[i],opciones=ftOpcionesComida(orientacion,meal);
+   const r=d.meals?.[i];
    if(!['ok','other','qty','equiv','equiv_validada','no_comio'].includes(r))faltan.push({field:meal,meal,label:FT_V9_MEAL_LABELS[meal]});
-   else if(r==='ok'&&!opciones.includes(d.mealProof?.[i]))faltan.push({field:meal,meal,label:FT_V9_MEAL_LABELS[meal]+' · Elegí '+opciones.join('/')});
  });
  if(caminata&&!(ftOptionalNumber(d.steps)>0)&&d.stepsStatus!=='no_camine')faltan.push({field:'caminata',label:'Caminata'});
  return faltan;
@@ -3498,7 +3527,7 @@ function FtCumplimiento({comida,dia,opciones,onChange,disabled}){
     h('label',null,'¿Cómo cumpliste esta comida?',h('select',{style:{...inp,width:'100%',color:'#111827'},value:valor,disabled,
       onChange:e=>{const v=e.target.value;v.startsWith('ok:')?onChange('ok',v.slice(3)):onChange(v,'');}},
       h('option',{value:''},'Elegí una respuesta'),
-      pendiente&&h('option',{value:'ok',disabled:true},'Elegí qué menú hiciste'),
+      pendiente&&h('option',{value:'ok',disabled:true},'Pauta y porciones registradas'),
       historico&&h('option',{value:estado,disabled:true},'Respuesta histórica'),
       ...opciones.map(o=>h('option',{key:o,value:'ok:'+o},'Hice '+o+' y respeté porciones')),
       ...FT_SEGUIMIENTO_RESPUESTAS.map(([k,t])=>h('option',{key:k,value:k},t.replace('{menu}',opciones.join('/')))))));
@@ -3556,6 +3585,9 @@ function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devoluc
   const token=_ftGet('ft_fotos_token_'+id)||_ftGet('ft_hist_token_'+id)||'';
   const [rev,setRev]=useState(0),[error,setError]=useState('');
   const actual=getWkForNum(user,real);
+  const [fechaElegida,setFechaElegida]=useState('');
+  const fechas=Array.from({length:7},(_,i)=>ftDiaSeguimiento(actual,i)).filter(fecha=>fecha<=hoy);
+  const fechaMedicion=fechas.includes(fechaElegida)?fechaElegida:hoy;
   useEffect(()=>{
     if(!id||!comparar)return;
     let dispositivo;
@@ -3592,8 +3624,9 @@ function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devoluc
         f===null?h('p',null,'Sin foto de este perfil'):error?null:h('p',null,'Consultando foto…')));
   }
   return h('div',null,
-    h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Registrar mediciones'),h('p',null,ftMedDateLabel(hoy,true)),
-      h(FtEditorMedicion,{key:hoy,fecha:hoy,punto:points.find(x=>x.date===hoy),onSave}), 
+    h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Registrar mediciones'),h('label',null,'Día de la medición ',h('select',{style:inp,value:fechaMedicion,onChange:e=>setFechaElegida(e.target.value)},
+      ...fechas.map(fecha=>h('option',{key:fecha,value:fecha},ftMedDateLabel(fecha,true))))),
+      h(FtEditorMedicion,{key:fechaMedicion,fecha:fechaMedicion,punto:points.find(x=>x.date===fechaMedicion),onSave}), 
       ...Object.keys(pending).map(date=>h('p',{key:date,role:'status'},ftMedDateLabel(date,true)+' · Pendiente de sincronizar ',h('button',{type:'button',onClick:()=>onRetry(date)},'Reintentar')))),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Fotos semanales'),
       h('p',null,'Tomá las fotos de los tres perfiles el mismo día. Son opcionales.'),
@@ -4244,7 +4277,7 @@ function App(){
           })
           .catch(()=>{})
           .finally(()=>{
-            setTimeout(function(){dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;},250);
+            setTimeout(function(){dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;refreshDraftReady(n=>n+1);},250);
           });
       });
   },[user,sessionReady]);
@@ -4424,10 +4457,10 @@ function App(){
               _ftSafeSetItem('ase_'+user+'_draft_'+id,JSON.stringify(ftCompactDraft(restored,exesRef.current)),user);
             }catch(_e){}
           }
-        }).catch(()=>{}).finally(()=>{if(!vigente())return;loadH();setTimeout(function(){if(!vigente())return;dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;},250);});
+        }).catch(()=>{}).finally(()=>{if(!vigente())return;loadH();setTimeout(function(){if(!vigente())return;dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;refreshDraftReady(n=>n+1);},250);});
       }else{
         loadH();
-        setTimeout(function(){if(!vigente())return;dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;},250);
+        setTimeout(function(){if(!vigente())return;dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;refreshDraftReady(n=>n+1);},250);
       }
     }else{
       // Sin datos locales — buscar en sheet Drafts antes de resetear
@@ -4465,7 +4498,7 @@ function App(){
         .finally(function(){
           if(!vigente())return;
           loadH();
-          setTimeout(function(){if(!vigente())return;dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;},700);
+          setTimeout(function(){if(!vigente())return;dataLoaded.current=true;draftReady.current=true;cambiandoSemana.current=false;refreshDraftReady(n=>n+1);},700);
         });
       return;
     }
@@ -4475,7 +4508,14 @@ function App(){
     const out=JSON.parse(JSON.stringify(localObj||{}));
     Object.keys(remoteObj||{}).forEach(function(k){
       const rv=remoteObj[k],lv=out[k];
-      if(k==='seriesKg'||k==='sr'||k==='omitSeries'||k==='sessionNotDone')out[k]=ftFusionEjecucion(lv,rv);
+      if(k==='dailyV5'&&Array.isArray(rv)){
+        const prior=Array.isArray(lv)?lv:[];
+        out[k]=Array.from({length:Math.max(rv.length,prior.length)},(_,i)=>{
+          const a=prior[i],b=rv[i];
+          return a&&b?ftFusionDiaComidas(a,b,mergeMissingTree(a,b)):a||b;
+        });
+      }
+      else if(k==='seriesKg'||k==='sr'||k==='omitSeries'||k==='sessionNotDone')out[k]=ftFusionEjecucion(lv,rv);
       else if(rv&&typeof rv==='object'&&!Array.isArray(rv))out[k]=mergeMissingTree((lv&&typeof lv==='object'&&!Array.isArray(lv))?lv:{},rv);
       else if(lv===undefined||lv===null||(lv===''&&k!=='weekObservation'))out[k]=rv;
     });
@@ -4683,7 +4723,8 @@ function App(){
         mergeMissingTree(execMeta||{},prevDraftSaved.exec||{}),
         prevSaved.exec||{}
       );
-      const d={wi:wk.id,wl:wk.label,registroVersion:'FT-REPORTE-9.8',n:nut,h:hab,sr:mergedCurSR,seriesKg:seriesKgNow,skUsed:mergedUsedSK,sk:mergedUsedSK,e:exes,rutina:rutinaSnap,exec:mergedExecMeta,pp,pc,pC,pS,actExtra:actExtraC,toxics:toxC,sens:hab.sens||{},aguaDias,aguaPromedio,hiit:hiitData};
+      const hSeguro=mergeMissingTree(mergeMissingTree(hab,prevDraftSaved.h||{}),prevSaved.h||{});
+      const d={wi:wk.id,wl:wk.label,registroVersion:'FT-REPORTE-9.8',n:nut,h:hSeguro,sr:mergedCurSR,seriesKg:seriesKgNow,skUsed:mergedUsedSK,sk:mergedUsedSK,e:exes,rutina:rutinaSnap,exec:mergedExecMeta,pp,pc,pC,pS,actExtra:actExtraC,toxics:toxC,sens:hab.sens||{},aguaDias,aguaPromedio,hiit:hiitData};
       const compact=ftCompactDraft({...d,draftEditedAt:Date.now()});
       const localSaved=_ftSafeSetItem(`ase_${user}_draft_${wk.id}`,JSON.stringify(compact),user);
       if(!completeWeek)return {draft:compact,localSaved};
@@ -4707,7 +4748,7 @@ function App(){
       // Solo enviar al sheet al guardar semana completa (no en Guardar progreso)
       if(completeWeek){
         const dailyReport=Array.from({length:6},(_,i)=>{
-          const d=hab.dailyV5?.[i]||{};
+          const d=hSeguro.dailyV5?.[i]||{};
           const dia=new Date(wk.mon||getWkForNum(user,wk.num).mon);
           dia.setDate(dia.getDate()+i);
           const fecha=ftFechaPauta(dia),p=ftPersonalPautaDia(d,fecha,verano);
@@ -5042,6 +5083,7 @@ function App(){
     goToWeekNum(real);
   }
   const draftReady=useRef(false);
+  const [,refreshDraftReady]=useState(0);
   const dataLoaded=useRef(false); // true solo cuando el draft fue cargado completamente
   const cambiandoSemana=useRef(false); // bloquea auto-save durante limpieza/cambio de semana
 
@@ -5265,7 +5307,7 @@ function App(){
     const idx=ids.indexOf(meal);if(idx<0)return;
     const meals=ids.map((_,n)=>n===idx?v:d.meals?.[n]||'');
     const mealProof=ids.map((_,n)=>n===idx?proof:d.mealProof?.[n]||'');
-    editarHabDia(i,{meals,mealProof,mealIds:ids,mealCount:ids.length,pautaHorario:ref});
+    editarHabDia(i,{meals,mealProof,mealIds:ids,mealCount:ids.length,pautaHorario:ref,mealEditedAt:{...d.mealEditedAt,[meal]:Date.now()}});
   }
   const lecturaDieta=(versionFijada==='anterior'||!versionFijada&&(diaDieta.meals||[]).some(Boolean))?(lecturaDia?{...lecturaDia,verano:null}:lecturaDia):lecturaDia;
   const devolucionInicio=latestDevolucion();
@@ -5381,14 +5423,14 @@ function App(){
         devRead:(devRead||_ftGet(devKey))===devStamp,onOpenDevolucion:()=>{setVerDevolucion(x=>!x);if(devStamp){_ftSet(devKey,devStamp);setDevRead(devStamp);}}}),
       tab==='d'&&(verDevolucion?h(Devolucion,null):h(Dashboard,null)),
       tab==='t'&&hasHiit&&h('button',{type:'button',onClick:()=>setTab('hiit')},'HIIT'),
-      tab==='t'&&h(Training,{key:'training',exes,setExes,setSaved,saved,user,cfg:cfgSemana,setCfg,sessionReps,setSessionReps,sessionKg,setSessionKg,persistedExecKg,hist,wk,loadingExes,isViewingPast:isViewingPast&&reporteYaEnviado,isViewingFuture,realWkNum,onReloadHist:loadH,focusTarget:reportTarget?.week===wk.id?reportTarget:null}),
+      tab==='t'&&h(Training,{key:'training',registroListo:draftReady.current&&!!rutinasPublicadas,exes,setExes,setSaved,saved,user,cfg:cfgSemana,setCfg,sessionReps,setSessionReps,sessionKg,setSessionKg,persistedExecKg,hist,wk,loadingExes,isViewingPast:isViewingPast&&reporteYaEnviado,isViewingFuture,realWkNum,onReloadHist:loadH,focusTarget:reportTarget?.week===wk.id?reportTarget:null}),
       tab==='die'&&h('label',null,'Día ',h('select',{'aria-label':'Día',value:dietIndex,onChange:e=>setDietDay({sem:wk.id,i:Number(e.target.value)})},...DIAS.slice(0,6).map((d,i)=>h('option',{key:i,value:i},d+' · '+ftMedDateLabel(ftDiaSeguimiento(wk,i)))))),
       tab==='die'&&h(Diet,{key:'diet',hab,wk:{...wk,sun:new Date(fechaDieta+'T12:00:00')},user,menusVer,pautaDieta,
         pautaAprobada:lecturaDieta===undefined?undefined:lecturaDieta?.pauta||null,verano:lecturaDieta?.verano,orientacion:lecturaDieta?.orientacion,
         franja:diaDieta.pautaHorario?.franja||franja,onFranja,franjaFijada:!!diaDieta.pautaHorario?.franja,isViewingPast,
         pieComida:(comida,opciones)=>h(FtCumplimiento,{comida,dia:diaDieta,opciones,disabled:isViewingFuture,onChange:(v,p)=>editarComida(dietIndex,comida,v,p)})}),
       tab==='ms'&&pautaAprobada===undefined&&h('p',{role:'status'},'Consultando pauta nutricional…'),
-      tab==='ms'&&pautaAprobada!==undefined&&h(FtReporteSeguimiento,{key:wk.id,faltantes:faltantesV98,hab,patchHab:editarHabDia,points:medicionesPuntos,medPendCount:Object.keys(medidaPend).filter(d=>d>=ftDiaSeguimiento(wk,0)&&d<=ftDiaSeguimiento(wk,6)).length,wk,
+      tab==='ms'&&(pautaAprobada!==undefined||ftReporteParcialHabilitado(wk))&&h(FtReporteSeguimiento,{key:wk.id,faltantes:faltantesV98,hab,patchHab:editarHabDia,points:medicionesPuntos,medPendCount:Object.keys(medidaPend).filter(d=>d>=ftDiaSeguimiento(wk,0)&&d<=ftDiaSeguimiento(wk,6)).length,wk,
         editMeal:editarComida,orientacion:lecturaPauta?.orientacion,onSaveMeasure:guardarMedicion,onSend:save,saving,canSend:canSaveWeek,
         readOnly:isViewingFuture,sent:reporteYaEnviado,needsPlan:!rutinasPublicadas||pautaDieta===undefined,
         onHiit:id=>{setReportTarget({week:wk.id,hiit:id});setTab('hiit');},
