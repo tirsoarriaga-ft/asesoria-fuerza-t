@@ -3369,7 +3369,7 @@ function ftV6ReadReport(row){
  const simple=['FT-REPORTE-9.7','FT-REPORTE-9.8'].includes(row?.ReportContractVersion);
  const complete=days.filter((d,i)=>{
    const comidas=d.dietaAplicable===false||d.meals.slice(0,dayCount(d,i)).filter(x=>x!=='unknown').length===dayCount(d,i);
-   if(simple)return comidas&&['weight','waist','steps'].every(k=>Number(String(d[k]??'').replace(',','.'))>0||d[k+'Status']===(k==='steps'?'no_camine':'no_medi'));
+   if(simple)return comidas&&['weight','waist','steps'].every(k=>Number(String(d[k]??'').replace(',','.'))>0||(k==='steps'?['camine','no_camine'].includes(d.stepsStatus):d[k+'Status']==='no_medi'));
    return d.meals.slice(0,dayCount(d,i)).filter(x=>x!=='unknown').length===dayCount(d,i)&&!!d.training&&(Number(d.water)>0||['no_medi','no_registre'].includes(String(d.waterStatus||'')))&&(Number(d.sleepHours)>0||['no_medi','no_registre'].includes(String(d.sleepHoursStatus||'')))&&!!d.hunger&&!!d.energy&&(d.training!=='done'||!!d.performance);
  });
  const total=days.reduce((n,d,i)=>n+(d.dietaAplicable===false?0:dayCount(d,i)+(d.skippedMealIds||[]).length),0);const coverage=total?known.length/total:0;const confirmed=literal+verified;
@@ -4501,7 +4501,8 @@ function ftOfHistoricalHabit(week,key){
    const water=key==='water',target=ftOfNum(water?goal.agua:goal.caminata);
    if(!(target>0))continue;
    const value=ftOfNum(water?d.water:d.steps),status=water?d.waterStatus:d.stepsStatus;
-   if(value!==null&&(water||String(d.stepsUnit||'km')==='km')){evaluated++;if(value>=target)good++;}
+   if(!water&&status==='camine'){evaluated++;good++;}
+   else if(value!==null&&(water||String(d.stepsUnit||'km')==='km')){evaluated++;if(value>=target)good++;}
    else if(status===(water?'no_tome':'no_camine'))evaluated++;
  }
  return evaluated?100*good/evaluated:null;
