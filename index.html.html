@@ -879,6 +879,10 @@ function getWkSat(user,num){
   return sat;
 }
 
+function ftReporteParcialHabilitado(wk){
+ const hoy=ftHoySeguimiento();
+ return ftDiaSeguimiento(wk,0)==='2026-12-21'&&hoy>='2026-12-26'&&hoy<='2026-12-27';
+}
 function ftRegistroEnFecha(wk,ahora=new Date()){
   if(!wk?.mon)return false;
   const sabado=new Date(wk.mon);sabado.setDate(sabado.getDate()+5);
@@ -3647,9 +3651,9 @@ function FtReporteSeguimiento({faltantes,hab,patchHab,points,medPendCount,wk,edi
       med&&Array.from({length:7},(_,i)=>{const date=ftDiaSeguimiento(wk,i),p=points.find(x=>x.date===date);return date<=ftHoySeguimiento()&&(p?.p==null||p?.c==null)&&
         h('div',{key:date,style:{margin:'9px 0'}},ftMedDateLabel(date,true),h(FtEditorMedicion,{fecha:date,punto:p,onSave:onSaveMeasure,soloVacios:true}));})),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('label',null,'¿Hay algo de esta semana que quieras contarme?',h('textarea',{style:{...inp,width:'100%'},disabled:readOnly,maxLength:2000,rows:3,value:hab.weekObservation??hab.weekClose?.note??'',onChange:e=>patchHab(null,{weekObservation:e.target.value})}))),
-    h('button',{type:'button',disabled:saving||readOnly||!canSend||needsPlan,onClick:()=>{if(faltantes.length)document.getElementById('ft-faltantes-reporte')?.scrollIntoView();else onSend();}},
+    h('button',{type:'button',disabled:saving||readOnly||!canSend||(needsPlan&&!ftReporteParcialHabilitado(wk)),onClick:()=>{if(faltantes.length&&!ftReporteParcialHabilitado(wk))document.getElementById('ft-faltantes-reporte')?.scrollIntoView();else onSend();}},
       saving?'Enviando…':sent?'Actualizar reporte':'Enviar reporte'),
-    faltantes.length>0&&h('p',{role:'status'},'Pendientes para enviar · '+faltantes.length),
+    faltantes.length>0&&h('p',{role:'status'},(ftReporteParcialHabilitado(wk)?'Podés enviar con pendientes · ':'Pendientes para enviar · ')+faltantes.length),
     sent&&h('p',{role:'status'},'✓ Reporte recibido'));
 }
 function SelBtn({val,cur,onClick,color}){
@@ -4524,6 +4528,7 @@ function App(){
   },[]);
   function validateSave(){
     if(!ftRegistroEnFecha(wk))return ['El envío se habilita el sábado, hora argentina.'];
+    if(ftReporteParcialHabilitado(wk))return [];
     if(!rutinasPublicadas||pautaDieta===undefined||pautaAprobada===undefined)return ['La pauta todavía no se pudo consultar. Recargá antes de enviar.'];
     const errors=ftV7ReportMissing(hab,cfgSemana,localStorage.getItem(`ase_${user}_comidasPorDia`)==='3'?3:4,user,wk,exes,sessionRepsRef.current,hiitData,pautaDieta,pautaAprobada,verano,lecturaPauta?.orientacion,planesCaminata);
     return errors.map(error=>error.text);
