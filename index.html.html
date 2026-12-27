@@ -3476,15 +3476,18 @@ function ftRegistroComidas(day, fallback, pautaAprobada){
  if(pautaAprobada&&!Array.isArray(day?.mealIds)&&![3,4].includes(Number(day?.mealCount)))return 4;
  return ftMealDayCount(day,fallback);
 }
+function ftComidasEnReporte(wk,indice){
+ return indice!==5||ftDiaSeguimiento(wk,0)<'2026-12-28';
+}
 function ftV7ReportMissing(hab,cfg,mealCount,user,wk,exes,sessionReps,hiitData,pautaDieta,pautaAprobada,verano,orientacion,planesCaminata=[]){
  const missing=[];
  for(let i=0;i<6;i++){
    const day=hab?.dailyV5?.[i]||{},fechaDia=ftDiaSeguimiento(wk,i),deVerano=ftPersonalPautaDia(day,fechaDia,verano);
-   const dietaActiva=!!deVerano||!!pautaAprobada||!!orientacion||ftDietaVigente(pautaDieta,fechaDia);
+   const dietaActiva=ftComidasEnReporte(wk,i)&&(!!deVerano||!!pautaAprobada||!!orientacion||ftDietaVigente(pautaDieta,fechaDia));
    const orienta=deVerano||pautaAprobada?null:orientacion;
    const dc=deVerano||orienta?4:ftRegistroComidas(day,mealCount,pautaAprobada);
    const ids=ftV9MealIds(day,dc),plan=planesCaminata.filter(p=>ftFechaPauta(p.VigenteDesde)<=fechaDia).at(-1);
-   missing.push(...ftCamposDiaOficial(day,ids,dietaActiva,orienta,Number(plan?.CaminataKmDia)>0).map(x=>({...x,day:i,text:DIAS[i]+' · '+x.label})));
+   missing.push(...ftCamposDiaOficial(day,ids,dietaActiva,orienta,Number(plan?.CaminataKmDia)>0).map(x=>({...x,day:i,text:DIAS[i]+' · '+(x.meal?'Falta registrar el cumplimiento de '+x.label.toLowerCase():'Falta registrar la caminata')})));
  }
  for(const a of ftSessionAudit(user,wk,cfg,exes,sessionReps)){
    if(a.state==='conflicto')missing.push({text:'Sesión '+a.sess+': tiene registros y está marcada como no realizada',session:a.sess});
@@ -3671,7 +3674,7 @@ function FtReporteSeguimiento({faltantes,hab,patchHab,points,medPendCount,wk,edi
     list.length>3&&h('button',{type:'button','aria-expanded':!!more[key],onClick:()=>setMore(o=>({...o,[key]:!o[key]}))},more[key]?'Ver menos':'Ver '+(list.length-3)+' más'));
   return h('div',{id:'ft-faltantes-reporte'},
     h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Entreno'),pendientes('entreno',faltantes.filter(x=>x.session||x.hiit),x=>x.session?onTraining(x.session,x.id,x.field):onHiit(x.hiit))),
-    h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Dieta'),pendientes('dieta',faltantes.filter(x=>Number.isInteger(x.day)),setEdit,x=>{
+    h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Dieta'),!ftComidasEnReporte(wk,5)&&h('p',null,'El reporte de comidas abarca de lunes a viernes.'),pendientes('dieta',faltantes.filter(x=>Number.isInteger(x.day)),setEdit,x=>{
       const d=hab.dailyV5?.[x.day]||{};
       return x.meal?h(FtCumplimiento,{comida:x.meal,dia:d,opciones:ftOpcionesComida(orientacion,x.meal),disabled:readOnly,onChange:(v,p)=>editMeal(x.day,x.meal,v,p)}):
         h('div',null,h('label',null,'Caminata ',h('input',{type:'number',step:'any',min:0,value:d.steps||'',disabled:readOnly,onChange:e=>patchHab(x.day,{steps:e.target.value,stepsStatus:e.target.value?'valor':'',stepsUnit:'km'})}),' km'),
@@ -4799,7 +4802,7 @@ function App(){
           aguaPromL:(()=>{const a=dailyReport.map(d=>parseFloat(d.water)).filter(x=>isFinite(x)&&x>0);return a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*100)/100:'';})(),
           suenoPromH:(()=>{const a=dailyReport.map(d=>parseFloat(d.sleepHours)).filter(x=>isFinite(x)&&x>0);return a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*100)/100:'';})(),
           pasosProm:(()=>{const a=dailyReport.filter(d=>!d.stepsUnit||d.stepsUnit==='pasos').map(d=>parseFloat(d.steps)).filter(x=>isFinite(x)&&x>0);return a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):'';})(),
-          nutriCompliance:(()=>{const lunes=wk.mon||getWkForNum(user,wk.num).mon;const d=dailyReport.filter((x,i)=>{const fecha=new Date(lunes);fecha.setDate(lunes.getDate()+i);return !!pautaAprobada||ftDietaVigente(pautaDieta,ftFechaPauta(fecha));});const f=localStorage.getItem(`ase_${user}_comidasPorDia`)==='3'?3:4;const a=d.flatMap(x=>(x.meals||[]).slice(0,ftMealDayCount(x,f)));const skipped=d.reduce((n,x)=>n+(Array.isArray(x.skippedMealIds)?x.skippedMealIds.length:0),0);return a.length+skipped?Math.round(a.filter(x=>x==='ok').length/(a.length+skipped)*100):'';})(),
+          nutriCompliance:(()=>{const lunes=wk.mon||getWkForNum(user,wk.num).mon;const d=dailyReport.filter((x,i)=>{const fecha=new Date(lunes);fecha.setDate(lunes.getDate()+i);return ftComidasEnReporte(wk,i)&&(!!pautaAprobada||ftDietaVigente(pautaDieta,ftFechaPauta(fecha)));});const f=localStorage.getItem(`ase_${user}_comidasPorDia`)==='3'?3:4;const a=d.flatMap(x=>(x.meals||[]).slice(0,ftMealDayCount(x,f)));const skipped=d.reduce((n,x)=>n+(Array.isArray(x.skippedMealIds)?x.skippedMealIds.length:0),0);return a.length+skipped?Math.round(a.filter(x=>x==='ok').length/(a.length+skipped)*100):'';})(),
           entrenoRealizadas:ftSessionAudit(user,wk,cfg,exes,curSR).filter(a=>a.state==='completa'&&a.evidence.some(x=>!x.includes('omitid')&&!x.includes('no realizado'))).length,
           entrenoOmitidas:ftSessionAudit(user,wk,cfg,exes,curSR).filter(a=>a.state==='no_realizada').length,
           sesionesRegistro:sessionAudit.map(a=>({sesion:a.sess,estado:a.state,pendientes:a.pending,seriesPautadas:a.pautadas,seriesRealizadas:a.realizadas,seriesPct:a.pautadas?Math.round(a.realizadas*100/a.pautadas):null,protocolosPautados:a.protocolosPautados,protocolosCumplidos:a.protocolosCumplidos})),
