@@ -3649,7 +3649,7 @@ function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devoluc
       h(FtEditorMedicion,{key:fechaMedicion,fecha:fechaMedicion,punto:points.find(x=>x.date===fechaMedicion),onSave}), 
       ...Object.keys(pending).map(date=>h('p',{key:date,role:'status'},ftMedDateLabel(date,true)+' · Pendiente de sincronizar ',h('button',{type:'button',onClick:()=>onRetry(date)},'Reintentar')))),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Fotos semanales'),
-      h('p',null,'Tomá las fotos de los tres perfiles el mismo día. Son opcionales.'),
+      h('p',null,'Podés subir cada perfil por separado durante la semana. Las fotos son opcionales.'),
       ...FT_SEGUIMIENTO_PERFILES.map(([f,label])=>h('div',{key:f,style:{margin:'8px 0'}},
         h('button',{type:'button',disabled:!!cargas[f]?.busy,onClick:()=>document.getElementById('ft-foto-'+f)?.click()},(cargas[f]?.ok?'Reemplazar · ':'+ ')+label),
         h('input',{id:'ft-foto-'+f,type:'file',accept:'image/*',hidden:true,onChange:e=>{subir(f,e.target.files?.[0]);e.target.value='';}}),
