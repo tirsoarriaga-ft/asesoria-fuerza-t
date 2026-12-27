@@ -3517,6 +3517,11 @@ function ftDiaSeguimiento(wk,i){
   d.setDate(d.getDate()+i);
   return ftFechaPauta(d);
 }
+function ftPuedeMostrarAvisoReporteAnterior(ahora=new Date()){
+  const fecha=ahora.toLocaleDateString('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'});
+  const dia=new Date(fecha+'T12:00:00Z').getUTCDay();
+  return dia===1||dia===2;
+}
 function ftHoySeguimiento(){
   return new Date().toLocaleDateString('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'});
 }
@@ -4022,6 +4027,19 @@ function App(){
   },[user,sessionReady]);
 
   const [pendingPrior,setPendingPrior]=useState(null);
+  const [mostrarAvisoAnterior,setMostrarAvisoAnterior]=useState(ftPuedeMostrarAvisoReporteAnterior);
+  useEffect(()=>{
+    if(!user)return;
+    let reloj;
+    const actualizar=()=>{
+      clearTimeout(reloj);
+      setMostrarAvisoAnterior(ftPuedeMostrarAvisoReporteAnterior());
+      reloj=setTimeout(actualizar,60000-Date.now()%60000);
+    };
+    actualizar();
+    document.addEventListener('visibilitychange',actualizar);
+    return()=>{clearTimeout(reloj);document.removeEventListener('visibilitychange',actualizar);};
+  },[user]);
   const [historicoMedidas,setHistoricoMedidas]=useState([]);
   const [medidasSheet,setMedidasSheet]=useState([]);
   useEffect(()=>{
@@ -4895,7 +4913,7 @@ function App(){
   // Recordatorio semanal basado en semana canónica, comprobado contra Reportes en Sheets.
   // No inventar estado si hay fallo de red. El lunes ya comienza la semana nueva.
   useEffect(()=>{
-    if(!user||!sessionReady||realWkNum<=1){setPendingPrior(null);return;}
+    if(!user||!sessionReady||realWkNum<=1||!mostrarAvisoAnterior){setPendingPrior(null);return;}
     let alive=true;
     const n=realWkNum-1,older=getWkForNum(user,n);
     fetch(SCRIPT_URL+'?action=reportes&_t='+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(rows=>{
@@ -4906,7 +4924,7 @@ function App(){
       setPendingPrior(sent?null:{id:older.id,num:n,label:older.label});
     }).catch(()=>{if(alive)setPendingPrior(null);});
     return()=>{alive=false;};
-  },[user,sessionReady,realWkNum,saved]);
+  },[user,sessionReady,realWkNum,saved,mostrarAvisoAnterior]);
   const isViewingPast=wk.num<realWkNum;
   const isViewingFuture=wk.num>realWkNum;
   const snapSemana=isViewingPast?hist.find(v=>v.wi===wk.id||v.id===wk.id)?.rutina:null;
@@ -5449,7 +5467,7 @@ function App(){
       )
     ),
     h('div',{style:{padding:'14px',paddingBottom:'80px'}},
-      pendingPrior&&h('div',{style:{background:'#FEF3C7',border:'1px solid #F59E0B',padding:'12px',borderRadius:'12px',marginBottom:'12px'}},
+      mostrarAvisoAnterior&&pendingPrior?.num===realWkNum-1&&h('div',{style:{background:'#FEF3C7',border:'1px solid #F59E0B',padding:'12px',borderRadius:'12px',marginBottom:'12px'}},
         h('div',{style:{fontSize:'13px',fontWeight:'900',color:'#92400E'}},'Semana anterior pendiente de enviar'),
         h('div',{style:{fontSize:'11px',color:'#92400E',margin:'5px 0'}},'Te queda enviar el reporte de '+String(pendingPrior.label||ftNamedWeek(user,pendingPrior.id)) +'.'),
         h('button',{onClick:()=>{goToWeekNum(pendingPrior.num);setTab('ms');},style:{border:'none',padding:'9px 12px',borderRadius:'8px',background:'#92400E',color:'#fff',fontWeight:'800'}},'Completar reporte anterior')
