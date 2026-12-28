@@ -213,6 +213,58 @@ body.ft-ui[data-theme="light"]{
   .ft-personalizada .ft-effective-series{padding:5px}
   .ft-personalizada .ft-series-warning{padding-inline:0;text-align:center}
 }
+
+.ft-personalizada .ft-week-nav>button{min-height:36px;white-space:nowrap}
+.ft-personalizada .ft-week-current-short{display:none}
+.ft-personalizada .ft-progress-profile{display:flex;align-items:center;gap:6px;margin:6px 0}
+.ft-personalizada .ft-progress-profile button{min-width:36px}
+.ft-personalizada .ft-progress-period{min-width:0}
+.ft-personalizada .ft-progress-period select{width:100%;margin-bottom:5px}
+.ft-personalizada .ft-progress-line{
+ display:flex;justify-content:space-between;align-items:baseline;gap:3px;
+ margin:0 0 2px;font-size:clamp(11px,3.35vw,15px);line-height:1.35;
+ white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums
+}
+.ft-personalizada .ft-progress-measure{margin-left:auto;font-weight:700}
+.ft-personalizada .ft-progress-count{color:var(--ft-muted);font-size:.88em}
+.ft-personalizada .ft-progress-photo-note{font-size:13px;color:var(--ft-muted);margin-top:4px}
+.ft-personalizada .ft-measure-fields>label{font-size:14px}
+.ft-personalizada .ft-measure-actions,.ft-personalizada .ft-report-actions{
+ display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 7px;margin-top:6px
+}
+.ft-personalizada .ft-measure-actions button,.ft-personalizada .ft-report-actions button{min-height:36px}
+.ft-personalizada .ft-measure-result{flex:1 1 74px;min-width:0;font-size:13px}
+.ft-personalizada .ft-report-pending{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 6px;
+ padding:4px 0;border-bottom:1px solid var(--ft-line);font-size:14px
+}
+.ft-personalizada .ft-report-pending>button{min-height:34px;white-space:nowrap}
+.ft-personalizada .ft-report-walk{
+ display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 5px;margin:4px 0;font-size:14px
+}
+.ft-personalizada .ft-report-walk label{display:inline-flex;align-items:center;gap:5px}
+.ft-personalizada .ft-food-row{margin-top:5px;padding-top:5px;border-top:1px solid #4d555c;font-size:14px;line-height:1.28}
+.ft-personalizada .ft-food-detail{font-size:12px}
+.ft-personalizada .ft-food-weight{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ft-personalizada .ft-diet-option{padding:8px!important;margin-top:5px!important}
+.ft-personalizada .ft-meal-answer{display:block;margin-top:8px;font-size:14px}
+.ft-personalizada .ft-effective-series .ft-series-status{white-space:nowrap;font-size:12px!important}
+@media(max-width:430px){
+ .ft-personalizada .ft-week-current-full{display:none}
+ .ft-personalizada .ft-week-current-short{display:inline}
+ .ft-personalizada .ft-week-nav>button{font-size:12px!important}
+ .ft-personalizada .ft-effective-series .ft-series-input{padding:5px 3px!important;min-height:32px}
+ .ft-personalizada .ft-effective-series .ft-series-label{font-size:11px!important;line-height:1.2;margin-bottom:1px!important}
+ .ft-personalizada .ft-effective-series .ft-series-fields{gap:3px!important}
+ .ft-personalizada .ft-effective-series .ft-series-omit{padding:4px 1px!important;min-height:34px;font-size:11px!important}
+ .ft-personalizada .ft-effective-series .ft-series-status{font-size:10px!important}
+}
+@media(max-width:360px){
+ .ft-personalizada .ft-week-nav .ft-week-arrow-text{display:none}
+ .ft-personalizada .ft-week-nav>button{font-size:13px!important}
+ .ft-personalizada .ft-progress-line{letter-spacing:-.12px}
+}
+
 .ft-personalizada .ft-trend-head{display:grid;gap:4px;margin-bottom:6px}
 .ft-personalizada .ft-trend-meta,.ft-personalizada .ft-trend-result{
   display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;
@@ -2734,24 +2786,24 @@ function Training({registroListo,exes,setExes,setSaved,saved,user,cfg,setCfg,ses
                         if(!Object.prototype.hasOwnProperty.call(readKgSeries()?.[activeSess]?.[ex.id]||{},'k1'))setSerieKg(activeSess,ex.id,1,valor);
                       }}),
                       h('div',{style:{...lbl,color:'#D2D2D7'}},'Serie efectiva '+(i+1)),
-                      !allOmit&&h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}},
+                      !allOmit&&h('div',{className:'ft-series-fields',style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}},
                         h('div',null,
-                          h('div',{style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},'Kg'),
+                          h('div',{className:'ft-series-label',style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},'Kg'),
                           h('input',{className:'ft-series-input',type:'text',inputMode:'decimal',placeholder:'kg',value:kgVisible,
                             'aria-label':'Kg, serie '+(i+1),
                             disabled:allOmit||isViewingPast||isViewingFuture,
                             onChange:e=>setSerieKg(activeSess,ex.id,i+1,e.target.value),style:{...inp}})
                         ),
                         h('div',null,
-                          h('div',{style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},'Reps'),
+                          h('div',{className:'ft-series-label',style:{fontSize:'10px',color:'#AAA',marginBottom:'5px'}},'Reps'),
                           h('input',{className:'ft-series-input',type:'text',inputMode:'numeric',placeholder:'reps',value:allOmit?'':repVal,disabled:allOmit||isViewingPast||isViewingFuture,onChange:e=>{const r=e.target.value;setRep(activeSess,ex.id,k,r);} ,style:{...inp}})
                         )
                       ),
                       canSetLoad&&i>0&&ftSerieKgRegistrado(previousKg)&&h('button',{className:'ft-series-same',type:'button',onClick:()=>setSerieKg(activeSess,ex.id,i+1,previousKg),title:previousKg+' kg','aria-label':'Usar misma carga: '+previousKg+' kg'},'Usar misma carga'),
                       below&&canSetLoad&&h('div',{className:'ft-series-warning'},'Considerá bajar la carga'),
                       canSetLoad&&!sugerir&&!hasReps&&h('div',{className:'ft-series-hint'},'Anotá los kg que usaste'),
-                      isRecorded&&h('div',{style:{fontSize:'10px',color:'#B9EBD2',marginTop:'6px'}},'✓ Serie completa'),
-                      !exOmit&&(isOmit||!hasReps)&&h('button',{className:'ft-training-action',type:'button',disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer · no realizada':'No lo hice · serie')
+                      isRecorded&&h('div',{className:'ft-series-status',style:{fontSize:'10px',color:'#B9EBD2',marginTop:'4px'}},'✓ Completa'),
+                      !exOmit&&(isOmit||!hasReps)&&h('button',{className:'ft-training-action ft-series-omit',type:'button','aria-label':(isOmit?'Deshacer omisión de la serie ':'No hice la serie ')+(i+1),'aria-pressed':isOmit,disabled:isViewingPast||isViewingFuture,onClick:()=>toggleOmitSerie(activeSess,ex.origId??ex.id,i+1),style:{width:'100%',border:'1px solid '+(isOmit?'#FECACA':'#666'),background:isOmit?'#7F1D1D':'transparent',color:isOmit?'#fff':'#ddd',borderRadius:'7px',padding:'7px',marginTop:'7px',fontSize:'10px',fontWeight:'700'}},isOmit?'↶ Deshacer':'No hice')
                     );
                   })
                 ),
@@ -3125,6 +3177,12 @@ function ftDietPesoSelector(estado,onChange){
  return h('div',{'aria-label':'Estado del peso'},['CRUDO','COCIDO'].map(m=>h('button',{key:m,type:'button','aria-pressed':estado===m,
    onClick:()=>onChange(m),style:{padding:'7px 9px',margin:4,background:estado===m?'#b83a18':'#424651',color:'#fff',border:0,borderRadius:8}},m==='CRUDO'?'Crudo':'Cocido')));
 }
+function FtAlimentoPauta({nombre,gramos,estado,porcion}){
+ return h('div',{className:'ft-food-row'},h('div',null,nombre),
+   h('div',{className:'ft-food-detail'},
+     h('strong',{className:'ft-food-weight'},gramos+' g'+(estado?' '+estado:'')),
+     porcion&&' · '+porcion));
+}
 function FtPautaAprobada({pauta,user,menusVer,selector,verano,pieComida}){
  const [estadoPeso,setEstadoPeso]=useState('COCIDO');
  const foodDB=useMemo(()=>{try{return JSON.parse(localStorage.getItem('ase_'+user+'_foodDB')||'{}');}catch(_e){return {};}},[user,menusVer]);
@@ -3145,18 +3203,14 @@ function FtPautaAprobada({pauta,user,menusVer,selector,verano,pieComida}){
      h('h3',{style:{marginTop:0}},comida),
      h(FtOpcionesDieta,null,['A','B'].map(letra=>{
        const opcion=pauta.opciones[comida+letra];
-       return h('article',{key:letra,'aria-label':comida+' '+letra,
+       return h('article',{key:letra,className:'ft-diet-option','aria-label':comida+' '+letra,
          style:{background:'#24302c',border:'1px solid #657c71',borderRadius:10,padding:12,marginTop:8}},
          h('h4',{style:{margin:'0 0 8px',color:'#bcf3d4'}},'Opción '+letra),
          ...opcion.alimentos.map((alimento,i)=>{
            const food=foodDB[alimento.clave],peso=displayFoodWeight(food,alimento.gramos,estadoPeso);
            const nombre=peso.converted?alimento.nombre.replace(/\s+(cocid[oa]s?|crudo|cruda|seco|seca)$/i,''):alimento.nombre;
-           const porcion=peso.converted?'Referencia del menú: '+alimento.porcion:alimento.porcion;
-           return h('div',{key:i,style:{marginTop:8,paddingTop:8,borderTop:'1px solid #4d555c'}},
-             h('div',{style:{display:'flex',justifyContent:'space-between',gap:10}},
-               h('span',null,nombre),!verano&&h('strong',{style:{whiteSpace:'nowrap'}},formato.format(peso.converted?peso.grams:alimento.gramos)+' g')),
-             h('small',{style:{color:'#d1ded7'}},verano?[porcion,formato.format(peso.converted?peso.grams:alimento.gramos)+' g',peso.state?.toLowerCase()].filter(Boolean).join(' · '):
-               [peso.state?.toLowerCase(),porcion].filter(Boolean).join(' · ')));
+           const porcion=peso.converted&&alimento.porcion?'Ref.: '+alimento.porcion:alimento.porcion;
+           return h(FtAlimentoPauta,{key:i,nombre,gramos:formato.format(peso.converted?peso.grams:alimento.gramos),estado:peso.state?.toLowerCase(),porcion});
          }),
          opcion.libre&&h('p',{style:{marginBottom:0,fontSize:12}},'Libre: '+opcion.libre));
      })),pieComida?.(ftNormKey(comida),['A','B']))));
@@ -3213,13 +3267,12 @@ function DietAnterior({wk,user,menusVer,pautaDieta,pieComida}){
      comidas.length===3&&id==='desayuno'&&!comidas.includes('merienda')?'Desayuno/Merienda':FT_V9_MEAL_LABELS[id]),
      h(FtOpcionesDieta,null,['A','B'].map(op=>{
        const receta=ftPortionRecipe(filas.find(r=>ftNormKey(r.Comida)===id&&ftNormKey(r.Opcion)===ftNormKey(op)),foodDB);
-       return h('article',{key:op,style:{background:'#24302c',border:'1px solid #657c71',borderRadius:10,padding:12,marginTop:8}},
+       return h('article',{key:op,className:'ft-diet-option',style:{background:'#24302c',border:'1px solid #657c71',borderRadius:10,padding:12,marginTop:8}},
          h('h4',{style:{margin:'0 0 8px',color:'#bcf3d4'}},'Opción '+op),
          receta?receta.foods.map((f,i)=>{
            const w=displayFoodWeight(f,receta.grams[i],estadoPeso);
-           return h('div',{key:i,style:{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto auto',gap:'4px 9px',alignItems:'baseline',padding:'8px 0',borderTop:'1px solid #4d555c'}},
-             h('span',null,f.n),h('small',null,w.converted?'':practicalAmount(f,receta.grams[i])),
-             h('strong',null,formato.format(w.grams)+' g'),w.state&&h('small',{style:{gridColumn:'1/-1'}},w.state.toLowerCase()));
+           return h(FtAlimentoPauta,{key:i,nombre:f.n,gramos:formato.format(w.grams),estado:w.state?.toLowerCase(),
+             porcion:w.converted?'':practicalAmount(f,receta.grams[i])});
          }):h('small',null,'Porciones pendientes para esta opción.'));
      })),pieComida?.(id,['A','B']))));
 }
@@ -3532,7 +3585,7 @@ function ftV7ReportMissing(hab,cfg,mealCount,user,wk,exes,sessionReps,hiitData,p
    const orienta=deVerano||pautaAprobada?null:orientacion;
    const dc=deVerano||orienta?4:ftRegistroComidas(day,mealCount,pautaAprobada);
    const ids=ftV9MealIds(day,dc);
-   missing.push(...ftCamposDiaOficial(day,ids,dietaActiva,orienta,ftCaminataRequerida(wk,i)&&ftCaminataPautada(planesCaminata,fechaDia)).map(x=>({...x,day:i,text:DIAS[i]+' · '+(x.meal?'Falta registrar el cumplimiento de '+x.label.toLowerCase():'Falta registrar la caminata')})));
+   missing.push(...ftCamposDiaOficial(day,ids,dietaActiva,orienta,ftCaminataRequerida(wk,i)&&ftCaminataPautada(planesCaminata,fechaDia)).map(x=>({...x,day:i,text:DIAS[i]+' · '+(x.meal?x.label+' sin registrar':'Falta registrar la caminata')})));
  }
  for(const a of ftSessionAudit(user,wk,cfg,exes,sessionReps)){
    if(a.state==='conflicto')missing.push({text:'Sesión '+a.sess+': tiene registros y está marcada como no realizada',session:a.sess});
@@ -3563,7 +3616,7 @@ function ftOpcionesComida(orientacion,comida){
   return orientacion?.comidas?.find(c=>c.nombre===comida)?.opciones.map(o=>o.opcion)||['A','B'];
 }
 const FT_SEGUIMIENTO_RESPUESTAS=[
-  ['qty','Hice {menu} con otras porciones'],['other','Comí otra cosa'],['no_comio','No comí']
+  ['qty','{menu} con otras porciones'],['other','Comí otra cosa'],['no_comio','No comí']
 ];
 const FT_SEGUIMIENTO_CARD={background:'#F8FAFC',color:'#111827',borderRadius:12,padding:14,marginBottom:12};
 const FT_SEGUIMIENTO_GRID={display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:8};
@@ -3576,13 +3629,13 @@ function FtCumplimiento({comida,dia,opciones,onChange,disabled}){
   const pendiente=estado==='ok'&&!opciones.includes(proof);
   const historico=estado&&estado!=='ok'&&!FT_SEGUIMIENTO_RESPUESTAS.some(([k])=>k===estado);
   const valor=estado==='ok'?(pendiente?'ok':'ok:'+proof):estado;
-  return h('div',{style:{marginTop:12}},
-    h('label',null,'¿Cómo cumpliste esta comida?',h('select',{style:{...inp,width:'100%',color:'#111827'},value:valor,disabled,
+  return h('div',null,
+    h('label',{className:'ft-meal-answer'},'Cumplimiento de la comida',h('select',{style:{...inp,width:'100%',color:'#111827'},value:valor,disabled,
       onChange:e=>{const v=e.target.value;v.startsWith('ok:')?onChange('ok',v.slice(3)):onChange(v,'');}},
       h('option',{value:''},'Elegí una respuesta'),
       pendiente&&h('option',{value:'ok',disabled:true},'Pauta y porciones registradas'),
       historico&&h('option',{value:estado,disabled:true},'Respuesta histórica'),
-      ...opciones.map(o=>h('option',{key:o,value:'ok:'+o},'Hice '+o+' y respeté porciones')),
+      ...opciones.map(o=>h('option',{key:o,value:'ok:'+o},o+' · Porciones pautadas')),
       ...FT_SEGUIMIENTO_RESPUESTAS.map(([k,t])=>h('option',{key:k,value:k},t.replace('{menu}',opciones.join('/')))))));
 }
 async function ftPersonalPost(action,data,timeout=20000){
@@ -3600,9 +3653,10 @@ function FtEditorMedicion({fecha,punto,onSave,soloVacios=false}){
     try{await onSave(fecha,{...(p!==''?{peso:p}:{}),...(c!==''?{cintura:c}:{})});setStatus('Guardado');setP('');setC('');}
     catch(err){setStatus(err.message||'Pendiente de sincronizar');}finally{setBusy(false);}
   }},
-    h('div',{style:FT_SEGUIMIENTO_GRID},(!soloVacios||punto?.p==null)&&campo('Peso (kg)',p,setP,punto?.p),(!soloVacios||punto?.c==null)&&campo('Cintura (cm)',c,setC,punto?.c)),
-    h('button',{type:'submit',disabled:busy||(!p&&!c)},busy?'Guardando…':'Guardar medición'),
-    status&&h('span',{role:'status',style:{marginLeft:8}},status));
+    h('div',{className:'ft-measure-fields',style:FT_SEGUIMIENTO_GRID},(!soloVacios||punto?.p==null)&&campo('Peso (kg)',p,setP,punto?.p),(!soloVacios||punto?.c==null)&&campo('Cintura (cm)',c,setC,punto?.c)),
+    h('div',{className:'ft-measure-actions'},
+      h('button',{type:'submit',disabled:busy||(!p&&!c)},busy?'Guardando…':'Guardar medición'),
+      status&&h('span',{role:'status',className:'ft-measure-result'},status)));
 }
 function ftSemMedidas(points,wk){
   const a=points.filter(x=>x.date>=ftDiaSeguimiento(wk,0)&&x.date<=ftDiaSeguimiento(wk,6));
@@ -3676,11 +3730,16 @@ function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devoluc
   const opciones=Array.from({length:real},(_,i)=>h('option',{key:i,value:real-i},'Semana '+(real-i)));
   function lado(n,set,label){
     const w=getWkForNum(user,n),a=ftSemMedidas(points,w),f=fotos[n+'_'+FT_SEGUIMIENTO_PERFILES[perfil][0]];
-    return h('div',null,h('select',{'aria-label':label,value:n,onChange:e=>set(Number(e.target.value))},opciones),
-      h('p',null,ftWeekRange(w)+(n===real?' · Parcial':'')),
-      ...['Peso','Cintura'].map((name,i)=>h('p',{key:name},name+' '+(a[i].prom==null?'—':a[i].prom.toLocaleString('es-AR',{maximumFractionDigits:2})+(i?' cm':' kg'))+' · '+a[i].n+' registros')),
+    const fechasCortas=ftMedDateLabel(ftDiaSeguimiento(w,0))+'–'+ftMedDateLabel(ftDiaSeguimiento(w,6));
+    return h('div',{className:'ft-progress-period'},h('select',{'aria-label':label,value:n,onChange:e=>set(Number(e.target.value))},opciones),
+      h('p',{className:'ft-progress-line',title:ftWeekRange(w)},
+        h('span',null,fechasCortas),n===real&&h('span',{className:'ft-progress-count'},'Parcial')),
+      ...['Peso','Cintura'].map((name,i)=>h('p',{key:name,className:'ft-progress-line'},
+        h('span',null,name),
+        h('span',{className:'ft-progress-measure'},a[i].prom==null?'—':a[i].prom.toLocaleString('es-AR',{maximumFractionDigits:2})+(i?' cm':' kg')),
+        h('span',{className:'ft-progress-count',title:a[i].n+(a[i].n===1?' medición':' mediciones')},'· '+a[i].n))),
       (f?h('img',{src:f,alt:FT_SEGUIMIENTO_PERFILES[perfil][1]+' · Semana '+n,style:{width:'100%',maxHeight:360,objectFit:'contain'}}):
-        f===null?h('p',null,'Sin foto de este perfil'):error?null:h('p',null,'Consultando foto…')));
+        f===null?h('p',{className:'ft-progress-photo-note'},'Sin foto de este perfil'):error?null:h('p',{className:'ft-progress-photo-note'},'Consultando foto…')));
   }
   return h('div',null,
     h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Registrar mediciones'),h('label',null,'Día de la medición ',h('select',{style:inp,value:fechaMedicion,onChange:e=>setFechaElegida(e.target.value)},
@@ -3695,7 +3754,7 @@ function FtInicioSeguimiento({user,id,real,points,onSave,pending,onRetry,devoluc
         cargas[f]?.busy&&h('span',{role:'status'},' Subiendo…'),cargas[f]?.ok&&h('span',{role:'status'},' Foto guardada'),
         cargas[f]?.error&&h('div',{role:'status'},cargas[f].error,' ',cargas[f].file&&h('button',{type:'button',onClick:()=>subir(f,cargas[f].file)},'Reintentar'))))),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('button',{type:'button','aria-expanded':comparar,onClick:()=>{if(!comparar)setPerfil(0);setComparar(x=>!x);}},'Ver progreso'),
-      comparar&&h('div',null,h('div',null,h('button',{type:'button','aria-label':'Perfil anterior',onClick:()=>setPerfil(p=>(p+2)%3)},'←'),' '+FT_SEGUIMIENTO_PERFILES[perfil][1]+' ',
+      comparar&&h('div',null,h('div',{className:'ft-progress-profile'},h('button',{type:'button','aria-label':'Perfil anterior',onClick:()=>setPerfil(p=>(p+2)%3)},'←'),' '+FT_SEGUIMIENTO_PERFILES[perfil][1]+' ',
         h('button',{type:'button','aria-label':'Siguiente perfil',onClick:()=>setPerfil(p=>(p+1)%3)},'→')),
         error&&h('p',{role:'status'},error),h('div',{style:FT_SEGUIMIENTO_GRID},lado(izq,setIzq,'Primera semana'),lado(der,setDer,'Segunda semana')))),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Tu devolución'),
@@ -3736,8 +3795,9 @@ function FtReporteSeguimiento({faltantes,hab,patchHab,points,medPendCount,wk,edi
   const faltaCaminata=diasCaminata.filter(i=>ftCaminataRequerida(wk,i)&&!ftCaminataRegistrada(hab.dailyV5?.[i]||{}));
   const pendientes=(key,list,action,render)=>h('div',null,
     !list.length&&h('p',null,'Sin pendientes'),
-    ...list.slice(0,more[key]?list.length:3).map((x,i)=>h('div',{key:x.text+'_'+i,style:{margin:'8px 0'}},
-      h('span',null,x.text+' '),h('button',{type:'button',onClick:()=>action(x)},x.session?'Ir a la serie':x.hiit?'Ir a HIIT':x.meal?'Completar':'Ir a caminata'),
+    ...list.slice(0,more[key]?list.length:3).map((x,i)=>h('div',{key:x.text+'_'+i},
+      h('div',{className:'ft-report-pending'},
+        h('span',null,x.text),h('button',{type:'button','aria-label':(x.meal?'Completar: ':'Ir a: ')+x.text,onClick:()=>action(x)},x.meal?'Completar':'Ir')),
       render&&edit?.day===x.day&&edit?.field===x.field&&render(x))),
     list.length>3&&h('button',{type:'button','aria-expanded':!!more[key],onClick:()=>setMore(o=>({...o,[key]:!o[key]}))},more[key]?'Ver menos':'Ver '+(list.length-3)+' más'));
   return h('div',{id:'ft-faltantes-reporte'},
@@ -3746,7 +3806,7 @@ function FtReporteSeguimiento({faltantes,hab,patchHab,points,medPendCount,wk,edi
       ...diasCaminata.map(i=>{
         const d=hab.dailyV5?.[i]||{},obligatorio=ftCaminataRequerida(wk,i);
         const camine=d.stepsStatus==='camine'||(d.stepsStatus!=='no_camine'&&ftOptionalNumber(d.steps)>0);
-        return h('div',{key:i,style:{margin:'6px 0'}},
+        return h('div',{key:i,className:'ft-report-walk'},
           h('label',null,h('input',{type:'checkbox',checked:camine,disabled:readOnly,onChange:e=>{
             patchHab(i,e.target.checked?{stepsStatus:'camine'}:{stepsStatus:'no_camine',steps:''});
           }}),' '+DIAS[i]+(!obligatorio?' · opcional':'')),
@@ -3761,8 +3821,9 @@ function FtReporteSeguimiento({faltantes,hab,patchHab,points,medPendCount,wk,edi
     })),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('h2',null,'Mediciones'),h('p',null,a[0].n+' pesos y '+a[1].n+' cinturas'),
       medPendCount>0&&h('p',{role:'status'},medPendCount+' fechas pendientes de sincronizar. Podés reintentar desde Inicio.'),
-      h('button',{type:'button',disabled:readOnly,onClick:()=>patchHab(null,{muestraMedicionesAceptada:true})},hab.muestraMedicionesAceptada?'✓ Muestra aceptada':'Está bien así'),' ',
-      h('button',{type:'button',disabled:readOnly,'aria-expanded':med,onClick:()=>setMed(x=>!x)},'Agregar mediciones'),
+      h('div',{className:'ft-report-actions'},
+        h('button',{type:'button',disabled:readOnly,onClick:()=>patchHab(null,{muestraMedicionesAceptada:true})},hab.muestraMedicionesAceptada?'✓ Muestra aceptada':'Está bien así'),
+        h('button',{type:'button',disabled:readOnly,'aria-expanded':med,onClick:()=>setMed(x=>!x)},'Agregar mediciones')),
       med&&Array.from({length:7},(_,i)=>{const date=ftDiaSeguimiento(wk,i),p=points.find(x=>x.date===date);return date<=ftHoySeguimiento()&&(p?.p==null||p?.c==null)&&
         h('div',{key:date,style:{margin:'9px 0'}},ftMedDateLabel(date,true),h(FtEditorMedicion,{fecha:date,punto:p,onSave:onSaveMeasure,soloVacios:true}));})),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('label',null,'¿Hay algo de esta semana que quieras contarme?',h('textarea',{style:{...inp,width:'100%'},disabled:readOnly,maxLength:2000,rows:3,value:hab.weekObservation??hab.weekClose?.note??'',onChange:e=>patchHab(null,{weekObservation:e.target.value})}))),
@@ -5455,13 +5516,10 @@ function App(){
           saveErrors.map((e,i)=>h('div',{key:i,style:{fontSize:'10px',color:'#DC2626',lineHeight:'1.4'}},e))
         ),
         h('button',{onClick:saveProgress,disabled:saving||weekLocked,style:{width:'100%',borderRadius:'8px',padding:'7px 10px',fontSize:'11px',fontWeight:'600',cursor:saving||weekLocked?'default':'pointer',border:'1.5px solid rgba(255,255,255,0.15)',background:saved==='progreso'?'var(--ft-success-soft)':weekLocked?'rgba(255,255,255,0.04)':'rgba(255,255,255,0.08)',color:saved==='progreso'?'var(--ft-success)':weekLocked?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},saving?'...':(saved==='progreso'?'✓ Progreso respaldado':weekLocked?'🔒 Solo lectura':'💾 Guardar progreso')),
-        !weekLocked&&saved!==true&&h('div',{className:'ft-save-hint'},
-          'Guardá lo que cargaste hasta ahora'
-        ),
         h('div',{className:'ft-week-nav'},
-          h('button',{onClick:prevWeek,disabled:(wk.num||1)<=1,style:{flex:1,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'600',cursor:(wk.num||1)<=1?'default':'pointer',border:'1px solid rgba(255,255,255,0.12)',background:'rgba(255,255,255,0.06)',color:(wk.num||1)<=1?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},'← Anterior'),
-          h('button',{className:'ft-current-week',onClick:goToCurrent,disabled:(wk.num||1)===realWkNum,'aria-current':(wk.num||1)===realWkNum?'true':undefined,style:{flex:1.15,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'800'}},'Sem actual'),
-          h('button',{onClick:newWeek,disabled:(wk.num||1)>=52,style:{flex:1,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'600',cursor:(wk.num||1)<52?'pointer':'default',border:'1px solid rgba(255,255,255,0.12)',background:'rgba(255,255,255,0.06)',color:(wk.num||1)<52?'rgba(255,255,255,0.8)':'rgba(255,255,255,0.2)'}},'Siguiente →')
+          h('button',{onClick:prevWeek,'aria-label':'Semana anterior',title:'Semana anterior',disabled:(wk.num||1)<=1,style:{flex:1,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'600',cursor:(wk.num||1)<=1?'default':'pointer',border:'1px solid rgba(255,255,255,0.12)',background:'rgba(255,255,255,0.06)',color:(wk.num||1)<=1?'rgba(255,255,255,0.2)':'rgba(255,255,255,0.6)'}},'←',h('span',{className:'ft-week-arrow-text'},' Anterior')),
+          h('button',{className:'ft-current-week',onClick:goToCurrent,'aria-label':'Semana actual',disabled:(wk.num||1)===realWkNum,'aria-current':(wk.num||1)===realWkNum?'true':undefined,style:{flex:1.15,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'800'}},h('span',{className:'ft-week-current-full'},'Sem actual'),h('span',{className:'ft-week-current-short'},'Actual')),
+          h('button',{onClick:newWeek,'aria-label':'Semana siguiente',title:'Semana siguiente',disabled:(wk.num||1)>=52,style:{flex:1,borderRadius:'8px',padding:'6px 4px',fontSize:'10px',fontWeight:'600',cursor:(wk.num||1)<52?'pointer':'default',border:'1px solid rgba(255,255,255,0.12)',background:'rgba(255,255,255,0.06)',color:(wk.num||1)<52?'rgba(255,255,255,0.8)':'rgba(255,255,255,0.2)'}},h('span',{className:'ft-week-arrow-text'},'Siguiente '),'→')
         )
       )
     ),
