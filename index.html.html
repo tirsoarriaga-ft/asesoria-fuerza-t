@@ -2635,7 +2635,7 @@ function Training({registroListo,exes,setExes,setSaved,saved,user,cfg,setCfg,ses
             const kgPautado=ftKgPositivo(getKg(ex));
             const previaRehab=bloque==='rehab'?ftUltimaRehab(hist,wk.num,activeSess,ex.id):null;
             const sugerenciaRehab=previaRehab?.respuesta==='sin_dolor'?ftRehabMasCinco(previaRehab.carga):0;
-            const kgAprox=explicitaKg(activeSess,ex.id,1)||(hasSeriesKgEdit(activeSess,ex.id,1)?null:kgPautado);
+            const kgAprox=explicitaKg(activeSess,ex.id,1)||(Object.hasOwn(seriesKg?.[activeSess]?.[ex.id]||{},'k1')?null:kgPautado);
             return h('div',{id:'ft-ejercicio-'+(ex.origId??ex.id),key:ex.id+'-'+activeSess,style:isBiserie?{paddingBottom:'12px',marginBottom:'10px',borderBottom:'1px solid rgba(0,0,0,0.06)'}:{}},
               h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'10px'}},
                 h('div',{style:{flex:1,paddingRight:'10px'}},
