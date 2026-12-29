@@ -2354,7 +2354,7 @@ function Training({registroListo,exes,setExes,setSaved,saved,user,cfg,setCfg,ses
         h('div',{style:lbl},'Sesión de hoy'),
         h('span',{style:{fontSize:'10px',color:'#999'}},'Registrados / pautados')
       ),
-      h('div',{style:{display:'flex',gap:'6px'}},SESS.map(s=>{
+      h('div',{id:'ft-entreno-selector-sesiones',style:{display:'flex',gap:'6px'}},SESS.map(s=>{
         const auditoria=progresoSesiones.get(s);
         const total=auditoria?.ejerciciosPautados||0;
         const registrados=auditoria?.ejerciciosRegistrados||0;
@@ -4169,7 +4169,7 @@ const FT_GUIA_PERSONAL={
    ['#ft-inicio-devolucion','Tu devolución','Acá llega el análisis del coach y la prioridad para la próxima semana.'],
  ],
  t:[
-   ['#ft-entreno-sesion','Elegí tu sesión','Abrí la sesión que te toca y leé la pauta antes de entrenar.'],
+   ['#ft-entreno-selector-sesiones','Elegí tu sesión','Abrí la sesión que te toca y leé la pauta antes de entrenar.'],
    ['.ft-effective-series [data-ft-field="kg"]','Cargá los kg','Si ya aparecen kg en la primera serie, revisá si coinciden con los que usaste. Podés editarlos si cambiaste la carga.'],
    ['.ft-effective-series [data-ft-field="reps"]','Cargá tus repeticiones','Anotá las repeticiones que hiciste en cada serie. Si no hiciste una, marcá «No hice».'],
    ['[id$="-protocolo"],[id$="-test"],[id$="-backoff"]','Registro por protocolo','Según tu pauta, vas a responder «Cumplí / No cumplí» o cargar los datos de un test o back-off.'],
@@ -4192,7 +4192,7 @@ function ftPasosGuia(tab,doc=document){
  const visibles=steps.filter(([selector])=>doc.querySelector(selector));
  return visibles.length?visibles:[['','Guía de '+FT_GUIA_NOMBRES[tab],steps[0]?.[2]||'']];
 }
-function FtGuiaPersonalizada({perfil,tab,setTab,lista,repetir,terminarRepeticion}){
+function FtGuiaPersonalizada({perfil,tab,setTab,lista,repetir,avanzarRepeticion}){
  const storageKey='ft-guia-personalizada-v1:'+perfil;
  const [progreso,setProgreso]=useState(()=>{
    try{return JSON.parse(localStorage.getItem(storageKey)||'{}')||{};}catch{return {};}
@@ -4220,17 +4220,17 @@ function FtGuiaPersonalizada({perfil,tab,setTab,lista,repetir,terminarRepeticion
  },[step]);
  function avanzar(){
    const ultimo=indice+1>=pasos.length;
-   if(repetir?.tab===tab){
-     if(ultimo){terminarRepeticion();return;}
+   const siguiente=FT_GUIA_TABS[FT_GUIA_TABS.indexOf(tab)+1];
+   const repitiendo=repetir?.tab===tab;
+   if(repitiendo&&!ultimo){
      setPasoRepetido(indice+1);return;
    }
    const actualizado={...progreso,[tab]:ultimo?true:indice+1};
    try{localStorage.setItem(storageKey,JSON.stringify(actualizado));}catch{}
    setProgreso(actualizado);
-   if(ultimo){
-     const siguiente=FT_GUIA_TABS.slice(FT_GUIA_TABS.indexOf(tab)+1).find(id=>actualizado[id]!==true);
-     if(siguiente)setTab(siguiente);
-   }
+   if(!ultimo)return;
+   if(repitiendo)avanzarRepeticion(siguiente);
+   else if(siguiente)setTab(siguiente);
  }
  if(!step)return null;
  return h('dialog',{ref:dialog,className:'ft-guide-dialog','aria-labelledby':'ft-guia-titulo',onCancel:e=>e.preventDefault()},
@@ -5736,7 +5736,10 @@ function App(){
       h('button',{type:'button',onClick:volverAPendientes},'Volver a pendientes')),
     h(FtGuiaPersonalizada,{key:user+'_'+asesoriaId,perfil:asesoriaId||user,tab,setTab,
       lista:!reportTarget&&(tab==='d'||(draftReady.current&&(tab==='t'?!loadingExes:tab==='die'?lecturaDieta!==undefined:tab==='ms'&&pautaAprobada!==undefined))),
-      repetir:repetirGuia,terminarRepeticion:()=>setRepetirGuia(null)}),
+      repetir:repetirGuia,avanzarRepeticion:siguiente=>{
+        setRepetirGuia(siguiente?{tab:siguiente}:null);
+        if(siguiente)setTab(siguiente);
+      }}),
     h('div',{className:'ft-main-nav',style:{background:'#0A0A0A',borderTop:'1px solid rgba(255,255,255,0.06)',display:'flex',position:'sticky',bottom:0,zIndex:10}},
       TABS.map(t=>h('button',{key:t.id,onClick:()=>{setReportTarget(null);setTab(t.id);},'aria-current':tab===t.id||tab==='hiit'&&t.id==='t'?'page':undefined,style:{flex:'1 1 0',padding:'10px 2px 14px',fontSize:'10px',background:'none',border:'none',borderTop:tab===t.id?`2px solid ${AC}`:'2px solid transparent',cursor:'pointer',display:'flex',flexDirection:'column',alignItems:'center',gap:'2px',color:tab===t.id?AC:'rgba(255,255,255,0.35)',fontWeight:tab===t.id?'800':'400',transition:'color 0.2s'}},h('span',{style:{fontSize:'18px'}},t.ic),t.l))
     )
