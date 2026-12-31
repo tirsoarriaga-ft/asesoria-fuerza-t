@@ -3480,6 +3480,7 @@ function ftEvidence(r,lat,nut,videoRequired,videoDone){
   if(nut){if(nut.Comprension)ev.push('Comprensión: '+nut.Comprension);if(nut.Viabilidad)ev.push('Viabilidad: '+nut.Viabilidad);if(nut.Friccion)ev.push('Fricción: '+nut.Friccion);}
   if(videoRequired&&!videoDone)ev.push('Video semanal obligatorio online pendiente');
   if(lat?.WeekContext)ev.push('Observación semanal: '+lat.WeekContext);
+  if(lat?.WeekObstacle)ev.push('Traba nutricional: '+lat.WeekObstacle);
   return ev;
 }
 function ftProofSatisfied(prev,lat){
@@ -3588,6 +3589,7 @@ function FTV9AnalisisSemanal({data,rutinas,devoluciones,videos,onRefresh,initial
   people.map(x=>{const key=openKey(x),d=draft[key]||{},op=!!open[key];return h('div',{key,style:{background:'#fff',border:'1px solid #e5e7eb',borderLeft:'4px solid '+colors[x.status],borderRadius:'11px',marginBottom:'8px',padding:'12px'}},
     h('button',{type:'button',onClick:()=>setOpen(v=>({...v,[key]:!v[key]})),style:{width:'100%',textAlign:'left',background:'none',border:'none',cursor:'pointer'}},
       h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px'}},h('strong',null,x.name+' · '+ftCoachWeekLabel(x.r.FechaInicio,x.sem)),h('span',{style:{fontSize:'11px',color:colors[x.status]}},labels[x.status]))),
+    op&&!x.complete&&x.report?.WeekObstacle&&h('p',null,h('strong',null,'Traba nutricional · '),x.report.WeekObstacle),
     op&&(x.status==='sin_reporte'||x.status==='incompleto')&&h('div',{style:{fontSize:'12px',marginTop:'10px'}},
       'Acción: solicitar completar el reporte de '+x.sem+'. El plan sigue vigente.',
       h('button',{onClick:()=>navigator.clipboard?.writeText('Necesito que completes el reporte de '+x.sem+' para poder analizar tu semana. Lo que no hiciste también se informa; lo importante es responder todo.'),style:{display:'block',marginTop:'7px',padding:'8px',border:'1px solid #ddd',borderRadius:'8px'}},'Copiar recordatorio')),
@@ -3595,6 +3597,7 @@ function FTV9AnalisisSemanal({data,rutinas,devoluciones,videos,onRefresh,initial
       h('strong',{style:{fontSize:'12px'}},'1 · Reporte completo: sí'),
       h(FtAvisosWhatsApp,{id:x.id,sem:x.sem,clave:ftCoachVeranoKey,showEmpty:true}),
       x.report?.WeekContext&&h('p',{style:{whiteSpace:'pre-wrap'}},h('strong',null,'Observación semanal · '),x.report.WeekContext),
+      x.report?.WeekObstacle&&h('p',null,h('strong',null,'Traba nutricional · '),x.report.WeekObstacle),
       (ftV6Json(x.report?.SesionesRegistro,[])||[]).filter(item=>item.seriesPautadas>0||item.protocolosPautados>0).map(item=>
         h('div',{key:item.sesion,style:{fontSize:'11px',marginTop:'5px'}},
           'Sesión '+item.sesion+
