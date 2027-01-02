@@ -565,7 +565,7 @@ function FtMedTimeline({points,kind='p',dark=false,hoy}){
  );
 }
 
-const FT_BUILD='FuerzaT-Personalizada-9.8-TRABA-NUTRICIONAL';
+const FT_BUILD='FuerzaT-Personalizada-9.8-REPORTE-VIERNES';
 // FUERZA T V6 — intérprete de reportes compatible con DailyV5 y datos históricos.
 // Nunca atribuye equivalencia comprobada ni incumplimiento a respuestas vacías.
 const FT_REPORT_CRITERION='FT-DECISIONES-1.0.0';
@@ -993,14 +993,16 @@ function ftReporteParcialHabilitado(wk){
  const hoy=ftHoySeguimiento();
  return ftDiaSeguimiento(wk,0)==='2026-12-21'&&hoy>='2026-12-26'&&hoy<='2026-12-27';
 }
+const FT_HORA_APERTURA_REPORTE='18:00';
+const FT_MENSAJE_APERTURA_REPORTE='El envío se habilita el viernes a las '+FT_HORA_APERTURA_REPORTE+', hora argentina.';
 function ftRegistroEnFecha(wk,ahora=new Date()){
   if(!wk?.mon)return false;
-  const sabado=new Date(wk.mon);sabado.setDate(sabado.getDate()+5);
+  const viernes=new Date(wk.mon);viernes.setDate(viernes.getDate()+4);
   const hoy=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ahora);
   const parte=tipo=>hoy.find(p=>p.type===tipo).value;
   const fecha=parte('year')+'-'+parte('month')+'-'+parte('day');
-  const apertura=ftFechaPauta(sabado);
-  return fecha>apertura||(fecha===apertura&&parte('hour')+':'+parte('minute')>='00:01');
+  const apertura=ftFechaPauta(viernes);
+  return fecha>apertura||(fecha===apertura&&parte('hour')+':'+parte('minute')>=FT_HORA_APERTURA_REPORTE);
 }
 
 // ── CHARTS ────────────────────────────────────────────────────────────
@@ -3949,7 +3951,7 @@ function FtReporteSeguimiento({faltantes,hab,patchHab,points,medPendCount,wk,edi
           h('option',{value:''},'Elegí una opción'),
           ...FT_TRABAS_NUTRICION.map(opcion=>h('option',{key:opcion,value:opcion},opcion))))),
     h('section',{style:FT_SEGUIMIENTO_CARD},h('label',null,'¿Hay algo de esta semana que quieras contarme?',h('textarea',{style:{...inp,width:'100%'},disabled:readOnly,maxLength:2000,rows:3,value:hab.weekObservation??hab.weekClose?.note??'',onChange:e=>patchHab(null,{weekObservation:e.target.value})}))),
-    !canSend&&!readOnly&&h('p',null,'El envío se habilita el sábado a las 00:01, hora argentina.'),
+    !canSend&&!readOnly&&h('p',null,FT_MENSAJE_APERTURA_REPORTE),
     h('button',{id:'ft-reporte-enviar',type:'button',disabled:saving||readOnly||!canSend||(needsPlan&&!ftReporteParcialHabilitado(wk)),onClick:()=>{if(faltantes.length&&!ftReporteParcialHabilitado(wk))document.getElementById('ft-faltantes-reporte')?.scrollIntoView();else onSend();}},
       saving?'Enviando…':sent?'Actualizar reporte':'Enviar reporte'),
     faltantes.length>0&&h('p',{role:'status'},(ftReporteParcialHabilitado(wk)?'Podés enviar con pendientes · ':'Pendientes para enviar · ')+faltantes.length),
@@ -4242,7 +4244,7 @@ const FT_GUIA_PERSONAL={
  ms:[
    ['#ft-faltantes-reporte','Revisá lo pendiente','Tocá «Ir» para abrir el campo que falta y después volvé a pendientes.'],
    ['#ft-faltantes-reporte','Contá lo que pasó','Si no hiciste algo, marcá la opción de no realización. Si no podés recuperar un dato, declaralo como «Sin dato». El coach lo verá en el reporte.'],
-   ['#ft-reporte-enviar','Enviá la semana','Cuando termines, tocá «Enviar reporte» y esperá a ver «✓ Reporte recibido». El envío se habilita el sábado.'],
+   ['#ft-reporte-enviar','Enviá la semana','Cuando termines, tocá «Enviar reporte» y esperá a ver «✓ Reporte recibido». El envío se habilita el viernes a las 18:00.'],
  ],
 };
 function ftPasosGuia(tab,doc=document){
@@ -4961,7 +4963,7 @@ function App(){
     return()=>{window.removeEventListener('error',onErr);window.removeEventListener('unhandledrejection',onRej);};
   },[]);
   function validateSave(){
-    if(!ftRegistroEnFecha(wk))return ['El envío se habilita el sábado a las 00:01, hora argentina.'];
+    if(!ftRegistroEnFecha(wk))return [FT_MENSAJE_APERTURA_REPORTE];
     if(ftReporteParcialHabilitado(wk))return [];
     if(!rutinasPublicadas||pautaDieta===undefined||pautaAprobada===undefined)return ['La pauta todavía no se pudo consultar. Recargá antes de enviar.'];
     if(!draftReady.current)return ['Todavía estamos recuperando el registro de la semana. Volvé a intentar.'];
